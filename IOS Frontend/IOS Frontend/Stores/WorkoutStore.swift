@@ -73,6 +73,8 @@ final class WorkoutStore {
     // must not drop the newly received template.
     @ObservationIgnored private var scheduleTail: Task<Bool, Never>?
     private(set) var latestSocialWorkoutID: Int?
+    private var weekRead: UUID?
+    private var hasLoadedWeek = false
     private var importRevision: UInt64 = 0
     private var importedAt: [Int: UInt64] = [:]
     /// Invalidates dependent planner data even if this week's rows are unchanged.
@@ -249,6 +251,8 @@ final class WorkoutStore {
         recoveryOrigin = configuration.serverURL.absoluteString
         let generation = UUID()
         connectionGeneration = generation
+        hasLoadedWeek = false
+        weekRead = nil
         scheduleReads.invalidate()
         lastSavedWorkoutID = nil
         holdsSessionSignals = true
@@ -805,6 +809,7 @@ final class WorkoutStore {
                 return true
             }
             let row = template.assigned(scheduleID: rowID, date: key)
+            let needsRefresh = weekRead != nil || !hasLoadedWeek
             scheduleReads.invalidate()
             isLoading = false
             if !isScheduled(templateID: id, on: date) {
@@ -815,9 +820,19 @@ final class WorkoutStore {
                 }
             }
             calendarRevision &+= 1
+            if needsRefresh {
+                await reloadWeek(using: repository, generation: generation, showsLoadingState: false)
+            }
             return true
         } catch {
             guard connectionGeneration == generation else { return false }
+            // A transport failure may have lost a successful response.
+            // Confirm against the authoritative schedule before offering Retry.
+            if error.networkFailureMessage != nil || error.transportRoot is DecodingError {
+                await reloadWeek(using: repository, generation: generation, showsLoadingState: false)
+                guard generation == connectionGeneration else { return false }
+                if isScheduled(templateID: id, on: date) { return true }
+            }
             persistenceError = error.userFacingMessage
             return false
         }
@@ -2366,6 +2381,8 @@ final class WorkoutStore {
     ) async -> Bool {
         guard connectionGeneration == generation else { return false }
         let readID = scheduleReads.begin()
+        weekRead = readID
+        defer { if weekRead == readID { weekRead = nil } }
         let libraryRevision = importRevision
         if showsLoadingState { isLoading = true }
         // The flag is cleared no matter how this exits. Leaving it set after a
@@ -2390,6 +2407,7 @@ final class WorkoutStore {
             guard connectionGeneration == generation, scheduleReads.accepts(readID) else { return false }
             schedule = loaded.schedule
             upcoming = loaded.upcoming
+            hasLoadedWeek = true
             // Names to offer when creating a workout, built from the templates
             // the schedule was built from. This was a second sequential request
             // for rows the first one had already read.

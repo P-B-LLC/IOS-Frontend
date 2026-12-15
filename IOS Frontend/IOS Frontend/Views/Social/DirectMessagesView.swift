@@ -40,7 +40,7 @@ private struct ConversationList: View {
         List {
             if composing || !search.isEmpty || (rows.isEmpty && !loading) {
                 Section {
-                    ForEach(contacts) { peer in
+                    ForEach(contacts, id: \.id) { peer in
                         NavigationLink {
                             DirectThreadView(peer: peer)
                         } label: {
@@ -85,7 +85,7 @@ private struct ConversationList: View {
         .onDisappear { visible = false }
         .task(id: visible && phase == .active && social.isConnected) {
             guard visible, phase == .active, social.isConnected else { return }
-            if let viewer = profile.viewerID, social.followingByUser[viewer] == nil {
+            if let viewer = profile.viewerID, social.followingByUser[viewer] == nil || social.followersByUser[viewer] == nil {
                 await social.loadRelationships(for: viewer)
             }
             await load()
@@ -174,6 +174,7 @@ private struct PrivateConversation: View {
     @State private var reported = false
     @State private var blocking = false
     @State private var scrollToEnd = 0
+    @State private var revision = UUID()
 
     private var text: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var active: Bool { visible && phase == .active && social.isConnected && !social.isBlockedForChat(peer.id) }
@@ -319,20 +320,28 @@ private struct PrivateConversation: View {
         loading = true
         defer { loading = false }
         do {
-            let page = try await repo.history(peer: peer.id, before: older ? timeline.messages.first?.id : nil,
-                                              after: older ? nil : timeline.newestReadID)
-            guard active, session == social.chatSession, !Task.isCancelled else { return }
-            let follow = !ready || atBottom
-            timeline.receive(page, older: older)
-            ready = true
-            errorMessage = nil
-            if !older, follow {
-                if !page.items.isEmpty { scrollToEnd += 1 }
-                await markRead()
-            }
+            let readRevision = revision
+            var cursor = older ? nil : timeline.newestReadID
+            repeat {
+                let page = try await repo.history(peer: peer.id, before: older ? timeline.messages.first?.id : nil,
+                                                  after: cursor)
+                guard active, session == social.chatSession, revision == readRevision, !Task.isCancelled else { return }
+                let follow = !ready || atBottom
+                timeline.receive(page, older: older)
+                ready = true
+                errorMessage = nil
+                if !older, follow, !page.items.isEmpty { scrollToEnd += 1 }
+                // History reads go backwards one page on demand. Incremental
+                // reads return the oldest unseen messages first.
+                guard !older, page.hasMore, let previous = cursor,
+                      let next = timeline.newestReadID, next > previous else { break }
+                cursor = next
+            } while !Task.isCancelled
+            if !older, atBottom { await markRead() }
         } catch {
             guard session == social.chatSession else { return }
             if case APIServiceError.undocumentedStatus(404) = error {
+                revision = UUID()
                 timeline = ChatTimeline()
                 ready = false
             }
@@ -365,8 +374,10 @@ private struct PrivateConversation: View {
             retryBody = nil
             scrollToEnd += 1
         } catch {
+            guard session == social.chatSession else { return }
             failedAction = chatFailure(error)
             if case APIServiceError.undocumentedStatus(404) = error {
+                revision = UUID()
                 timeline = ChatTimeline()
                 ready = false
                 errorMessage = failedAction

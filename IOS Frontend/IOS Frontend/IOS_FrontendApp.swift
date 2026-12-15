@@ -313,6 +313,10 @@ private struct AppRootView: View {
                 // on, a repost, and a thread with a reply in it.
                 NavigationStack {
                     switch ProcessInfo.processInfo.environment["REPBASE_SOCIAL_PREVIEW"] {
+                    case "messages":
+                        DirectInboxView()
+                    case "comments":
+                        PostCommentsSheet(postID: 1, timeOfDay: HomeTimeOfDay.current)
                     case "detail":
                         PostDetailView(postID: 1)
                     case "report":

@@ -74,7 +74,17 @@ capture() {
     xcrun simctl io "$device" screenshot "$output/$name.png"
 }
 prepare "$device"
+# Disconnected social fixtures use the same installed build and dedicated
+# simulator. Keep test data isolated from authenticated accounts.
 for appearance in light dark; do
+    xcrun simctl ui "$device" appearance "$appearance"
+    for social in feed recipe comments messages; do
+        SIMCTL_CHILD_REPBASE_SOCIAL_PREVIEW="$social" \
+            SIMCTL_CHILD_REPBASE_APPEARANCE="$appearance" \
+            xcrun simctl launch --terminate-running-process "$device" com.pbllc.rytivo -social.newFeed YES -AppleLanguages '(en)'
+        sleep 2
+        xcrun simctl io "$device" screenshot "$output/social-$social-$appearance.png"
+    done
     capture "home-$appearance" "$appearance" populated
     capture "food-$appearance" "$appearance" populated home.food
     capture "movement-$appearance" "$appearance" populated home.steps

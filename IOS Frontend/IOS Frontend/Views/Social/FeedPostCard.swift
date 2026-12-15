@@ -611,7 +611,7 @@ struct SaveAttachmentButton: View {
     }
 
     private var saveButton: some View {
-        let saved = post.viewerHasSaved && store.saveErrors[id] == nil
+        let saved = post.viewerHasSaved && (store.saveErrors[id] == nil || (isWorkout && selectedDay != nil))
         let title: LocalizedStringKey = saved ? "Saved" : isWorkout ? "Save workout" : "Save recipe"
         return Button {
             if saved {

@@ -2332,6 +2332,9 @@ extension SocialStore {
                 )
             ),
         ]
+        if ProcessInfo.processInfo.environment["REPBASE_SOCIAL_PREVIEW"] == "recipe" {
+            store.feed.swapAt(0, 1)
+        }
         store.forYou = store.feed
         store.comments = [
             1: [
