@@ -560,6 +560,8 @@ struct SaveAttachmentButton: View {
     @Environment(SocialStore.self) private var store
     @Environment(SocialProfileStore.self) private var profile
     @Environment(WorkoutStore.self) private var workouts
+    @Environment(FoodTrackingStore.self) private var food
+    @Environment(AuthenticationStore.self) private var authentication
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var choosingCookbook = false
     @State private var viewingLibrary = false
@@ -595,9 +597,7 @@ struct SaveAttachmentButton: View {
             .onChange(of: choosingCookbook || viewingLibrary) { _, covered in coverChanged(covered) }
             .sheet(isPresented: $choosingCookbook) {
                 NavigationStack {
-                    CookbookPickerView(failureMessage: { store.saveErrors[id] }) { book in
-                        await store.saveMeal(from: post, viewerID: profile.viewerID, cookbookID: book.id)
-                    }
+                    recipePicker
                 }
             }
             .sheet(isPresented: $viewingLibrary, onDismiss: {
@@ -606,6 +606,31 @@ struct SaveAttachmentButton: View {
                 NavigationStack {
                     if isWorkout { SavedWorkoutsView() } else { SavedMealsView(referenceDate: Date()) }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var recipePicker: some View {
+        if food.isLoading {
+            ProgressView("Loading…")
+        } else if !food.isConnected {
+            VStack(spacing: 16) {
+                Text(food.errorMessage ?? SaveFailure.notConnected)
+                    .multilineTextAlignment(.center)
+                Button("Retry") {
+                    Task {
+                        guard let token = authentication.token, !food.isLoading, !food.isConnected else { return }
+                        await food.connect(configuration: authentication.configuration, token: token)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                Button("Cancel") { choosingCookbook = false }
+            }
+            .padding()
+        } else {
+            CookbookPickerView(failureMessage: { store.saveErrors[id] }) { book in
+                await store.saveMeal(from: post, viewerID: profile.viewerID, cookbookID: book.id)
             }
         }
     }

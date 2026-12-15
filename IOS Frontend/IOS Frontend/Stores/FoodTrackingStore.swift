@@ -164,8 +164,8 @@ final class FoodTrackingStore {
             }
         } catch {
             guard connectionGeneration == generation else { return }
-            // The authenticated client, if created, can still fetch a
-            // cookbook when an unrelated day or goals request failed.
+            repository = nil
+            catalogue = nil
             errorMessage = error.userFacingMessage
         }
     }
