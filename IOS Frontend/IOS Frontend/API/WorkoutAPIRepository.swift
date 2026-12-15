@@ -418,7 +418,7 @@ actor WorkoutAPIRepository {
     /// not its exercises, not the WorkoutExercise rows joining them, not the
     /// target sets, and it is never removed from wherever else it is planned.
     /// Reusing a saved workout is scheduling it, not rewriting it.
-    func scheduleExistingWorkout(templateID: Int, on date: String) async throws {
+    func scheduleExistingWorkout(templateID: Int, on date: String) async throws -> Int {
         try await scheduleWorkout(templateID: templateID, scheduledDate: date)
     }
 
@@ -584,7 +584,7 @@ actor WorkoutAPIRepository {
     private func scheduleWorkout(
         templateID: Int,
         scheduledDate: String
-    ) async throws {
+    ) async throws -> Int {
         let output = try await client.schedulesCreate(
             body: .json(
                 Components.Schemas.WorkoutScheduleRequest(
@@ -594,8 +594,12 @@ actor WorkoutAPIRepository {
             )
         )
         switch output {
-        case .created:
-            return
+        case .created(let response):
+            let row = try response.body.json
+            guard row.workout == templateID, row.scheduledDate == scheduledDate else {
+                throw APIServiceError.malformedResponse
+            }
+            return row.id
         case .undocumented(let statusCode, _):
             throw APIServiceError.undocumentedStatus(statusCode)
         }

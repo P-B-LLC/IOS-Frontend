@@ -159,6 +159,7 @@ struct SocialFeedView: View {
     @State private var isTuning = false
     @State private var cardSheetPresented = false
     @State private var viewingWorkouts = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var viewingCookbooks = false
     /// Whose profile is open, if anyone's.
     @State private var visiting: VisitedPerson?
@@ -324,7 +325,7 @@ struct SocialFeedView: View {
                     }
                 }
             }
-            .scrollTargetLayout(isEnabled: usesNewFeed)
+            .scrollTargetLayout(isEnabled: usesNewFeed && !typeSize.isAccessibilitySize)
             .padding(.bottom, RepbaseDesign.bottomBarClearance)
         }
         .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
@@ -535,7 +536,7 @@ struct SocialFeedView: View {
     }
 
     private func socialHeader(timeOfDay: HomeTimeOfDay) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             Text("Social")
                 .font(.community(.title2, weight: .bold))
                 .foregroundStyle(timeOfDay.canvasPrimaryText)
@@ -543,6 +544,16 @@ struct SocialFeedView: View {
                 .minimumScaleFactor(0.72)
             Spacer(minLength: 0)
             searchButton(timeOfDay: timeOfDay)
+            NavigationLink {
+                DirectInboxView()
+            } label: {
+                Image(systemName: "paperplane")
+                    .font(.community(.headline))
+                    .foregroundStyle(timeOfDay.canvasPrimaryText)
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Messages")
             NavigationLink {
                 NotificationsView()
             } label: {
@@ -561,7 +572,7 @@ struct SocialFeedView: View {
             .accessibilityValue(store.unreadNotifications > 0 ? Text("Unread notifications") : Text("No unread notifications"))
             postButton(timeOfDay: timeOfDay)
         }
-        .padding(.horizontal, RepbaseDesign.pageInset)
+        .padding(.horizontal, 12)
         .padding(.top, 4)
     }
 

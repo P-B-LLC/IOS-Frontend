@@ -101,6 +101,7 @@ final class FoodTrackingStore {
     func connect(configuration: APIConfiguration, token: String) async {
         let generation = UUID()
         connectionGeneration = generation
+        repository = nil
         catalogue = nil
         resetDayReads()
         days = [:]
@@ -163,8 +164,8 @@ final class FoodTrackingStore {
             }
         } catch {
             guard connectionGeneration == generation else { return }
-            repository = nil
-            catalogue = nil
+            // The authenticated client, if created, can still fetch a
+            // cookbook when an unrelated day or goals request failed.
             errorMessage = error.userFacingMessage
         }
     }

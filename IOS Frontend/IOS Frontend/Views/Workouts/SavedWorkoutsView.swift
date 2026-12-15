@@ -49,8 +49,13 @@ struct SavedWorkoutsView: View {
         case .name:
             return matching.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         case .recent:
-            // Most recently trained first; never-trained ones after, by name.
+            // Put the latest social save where the View action lands.
+            let recent = store.latestSocialWorkoutID
             return matching.sorted {
+                if $0.serverID != $1.serverID {
+                    if $0.serverID == recent { return true }
+                    if $1.serverID == recent { return false }
+                }
                 switch ($0.lastPerformedAt, $1.lastPerformedAt) {
                 case let (a?, b?): return a > b
                 case (_?, nil): return true
@@ -330,6 +335,8 @@ struct SavedWorkoutsView: View {
         guard busyID == nil else { return }
         busyID = workout.serverID
         defer { busyID = nil }
+        failureMessage = nil
+        confirmation = nil
         let day = Date()
         if await store.scheduleKnownWorkout(workout, on: day), store.isScheduled(templateID: workout.serverID, on: day) {
             confirmation = String(localized: "\(workout.name) added to \(day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day().locale(.app))).", bundle: .app, locale: .app)
@@ -402,7 +409,7 @@ private struct PlanOnDaySheet: View {
                     }
                     // One at a time. Two taps in flight would schedule the
                     // same workout on the same day twice.
-                    .disabled(scheduling || store.isSaving)
+                    .disabled(scheduling || store.isSaving || store.isScheduled(templateID: workout.serverID, on: date))
                 }
             }
         }

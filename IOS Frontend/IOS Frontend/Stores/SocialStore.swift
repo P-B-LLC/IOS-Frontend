@@ -22,6 +22,9 @@ nonisolated enum PostingStep: Equatable, Sendable {
 @Observable
 final class SocialStore {
     private var repository: SocialAPIRepository?
+    var chatRepository: SocialAPIRepository? { repository }
+    var chatSession: UUID { connectionGeneration }
+    func isBlockedForChat(_ id: Int) -> Bool { locallyBlockedAuthorIDs.contains(id) }
     private var connectionGeneration = UUID()
     private let likes = SocialLikeCoordinator()
     private var publications = SocialPublicationCoordinator<FeedPost>()
@@ -857,23 +860,11 @@ final class SocialStore {
         do {
             let saved = try await repository.setReposted(wanted, postID: post.id)
             guard connectionGeneration == generation else { return }
-            // The answer is the original, which on a repost card is a
-            // different post than the one tapped.
-            replace(saved)
-            if post.repostOf != nil {
-                if wanted {
-                    apply(to: post.id) { $0.viewerHasReposted = true }
-                } else {
-                    // Undone from the reader's own repost card, so that card
-                    // is the copy being withdrawn and goes now. Undone from
-                    // the original's card instead, a repost card elsewhere in
-                    // the feed is left for the next refresh: finding it would
-                    // mean knowing which of these posts the reader wrote, and
-                    // the feed does not carry that.
-                    if post.viewerIsAuthor { removePost(id: post.id) }
-                    else { apply(to: post.id) { $0.viewerHasReposted = false } }
-                }
+            updateOriginal(saved.id) {
+                $0.viewerHasReposted = saved.viewerHasReposted
+                $0.repostCount = saved.repostCount
             }
+            if !wanted && post.repostOf != nil && post.viewerIsAuthor { removePost(id: post.id) }
         } catch {
             guard connectionGeneration == generation else { return }
             showFailure(error)
@@ -1507,11 +1498,12 @@ final class SocialStore {
         do {
             let outcome = try await repository.saveMeal(fromPost: post.attachmentID, cookbookID: cookbookID)
             guard connectionGeneration == generation else { return false }
-            lastSavedWorkout = nil
-            lastSavedMeal = outcome
             updateOriginal(post.attachmentID) { $0.viewerHasSaved = true }
             await onSavedMealsChanged?(outcome.wasAlreadySaved ? nil : cookbookID)
-            return generation == connectionGeneration
+            guard generation == connectionGeneration else { return false }
+            lastSavedWorkout = nil
+            lastSavedMeal = outcome
+            return true
         } catch {
             guard connectionGeneration == generation else { return false }
             saveErrors[post.attachmentID] = error.userFacingMessage
@@ -1664,6 +1656,18 @@ final class SocialStore {
         }
     }
 
+    /// A saved copy may have been deleted from the library sheet. Check
+    /// only this post rather than reloading and re-ranking the whole feed.
+    func refreshAttachment(_ id: Int) async {
+        guard let repository else { return }
+        let generation = connectionGeneration
+        guard let fresh = try? await repository.post(withID: id),
+              generation == connectionGeneration, fresh.id == id,
+              !savingWorkoutFor.contains(id), !savingMealFor.contains(id) else { return }
+        updateOriginal(id) { $0.viewerHasSaved = fresh.viewerHasSaved }
+        if !fresh.viewerHasSaved { savedWorkoutIDs[id] = nil }
+    }
+
     /// The documented 200 replay is also the way to recover the template ID
     /// after relaunch. No lookup by title, author ID, or source session ID.
     func saveWorkout(from post: FeedPost, viewerID: Int?, on date: Date? = nil) async {
@@ -1775,7 +1779,7 @@ final class SocialStore {
             await loadComments(for: comment.postID)
         } catch {
             guard connectionGeneration == generation else { return }
-            showFailure(error)
+            commentErrors[comment.postID] = error.userFacingMessage
         }
     }
 

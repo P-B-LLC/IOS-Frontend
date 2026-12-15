@@ -109,6 +109,47 @@ final class CookbookContractTests: XCTestCase {
 
     // MARK: - Social
 
+    func testDirectMessagesUsePeerPathAndOnlyTextAndRetryKey() async throws {
+        let transport = CookbookTransport(status: 201, responseBody:
+            #"{"id":42,"sender_id":12,"body":"Ready?","created_at":"2026-12-15T12:00:00Z"}"#)
+        let key = UUID().uuidString
+        let output = try await client(transport).directSend(path: .init(peerId: 98),
+            body: .json(.init(clientId: key, body: "Ready?")))
+        guard case .created(let response) = output else { return XCTFail("Expected 201") }
+        XCTAssertEqual(try response.body.json.senderId, 12)
+        let writes = await transport.sent
+        let sent = try XCTUnwrap(writes.first)
+        XCTAssertEqual(sent.path, "/api/v1/social/inbox/98/")
+        XCTAssertEqual(try json(sent.body) as NSDictionary, ["client_id": key, "body": "Ready?"])
+    }
+
+    func testTimelineDoesNotSkipAReplyThatRacedWithASend() {
+        func line(_ id: Int) -> ChatMessage {
+            ChatMessage(id: id, senderID: 4, body: "hello", createdAt: Date())
+        }
+        var timeline = ChatTimeline()
+        timeline.receive(ChatBatch(items: [line(4), line(3)], hasMore: true), older: false)
+        timeline.merge([line(6)])
+        XCTAssertEqual(timeline.newestReadID, 4)
+        timeline.receive(ChatBatch(items: [line(5), line(6)], hasMore: false), older: false)
+        XCTAssertTrue(timeline.hasOlder)
+        timeline.receive(ChatBatch(items: [line(2), line(1)], hasMore: false), older: true)
+        XCTAssertEqual(timeline.newestReadID, 6)
+        XCTAssertEqual(timeline.messages.map(\.id), [1, 2, 3, 4, 5, 6])
+        XCTAssertFalse(timeline.hasOlder)
+    }
+
+    func testAssignedCopyUsesScheduleIdentityAndKeepsTheTemplateID() {
+        let run = WorkoutSummary(serverID: 73, name: "Run", type: .running)
+        let first = run.assigned(scheduleID: 94, date: "2026-12-15")
+        let next = run.assigned(scheduleID: 95, date: "2026-12-16")
+        XCTAssertEqual(first.serverID, 73)
+        XCTAssertEqual(first.scheduledDate, "2026-12-15")
+        XCTAssertEqual(first.scheduleID, 94)
+        XCTAssertNotEqual(first.id, next.id)
+        XCTAssertEqual(first.activity, .running)
+    }
+
     func testWorkoutSaveAndReplayScheduleOnlyTheReturnedCopy() async throws {
         for status in [201, 200] {
             let transport = CookbookTransport(status: status, responseBody:

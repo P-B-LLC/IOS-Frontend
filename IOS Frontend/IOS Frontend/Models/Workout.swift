@@ -454,6 +454,14 @@ nonisolated struct WorkoutSummary: Identifiable, Hashable, Sendable {
 
     var totalSets: Int { exercises.reduce(0) { $0 + $1.sets } }
 
+    /// A confirmed assignment uses the schedule identity, even if the same
+    /// template is also on a different day.
+    func assigned(scheduleID: Int, date: String) -> Workout {
+        Workout(id: .stable(forServerID: scheduleID), serverID: serverID, scheduleID: scheduleID,
+                scheduledDate: date, name: name, type: type, activity: activity,
+                cardioMachine: cardioMachine, cardioTargetMinutes: cardioTargetMinutes, exercises: exercises)
+    }
+
     /// The same plan as a workout draft, for editing or copying it. The rows
     /// keep their ids, so an edit updates them rather than replacing them.
     var asWorkout: Workout {

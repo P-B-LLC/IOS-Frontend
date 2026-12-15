@@ -110,7 +110,14 @@ final class FeedPlaybackCoordinator {
     func setFeedActive(_ active: Bool) {
         guard active != isFeedActive else { return }
         isFeedActive = active
+        if !active {
+            player.pause()
+            prepared = nil
+            return
+        }
+        let previous = activePostID
         replan()
+        if let previous, activePostID == previous, !pausedByReader { player.play() }
     }
 
     /// Where the feed has scrolled to. Speed is worked out here, so the feed
@@ -162,6 +169,7 @@ final class FeedPlaybackCoordinator {
     // MARK: Making the player match the plan
 
     private func replan() {
+        guard isFeedActive else { return }
         let plan = FeedPlaybackPolicy.plan(
             clips: clips.filter { !failedPostIDs.contains($0.postID) }.map { FeedClip(postID: $0.postID, visibleFraction: visibility[$0.postID] ?? 0) },
             current: activePostID,
@@ -261,7 +269,7 @@ final class FeedPlaybackCoordinator {
                 // A short clip loops, as feeds do. The measurement counts
                 // the first pass as coverage and the rest as rewatch.
                 await self.player.seek(to: .zero)
-                guard self.activePostID == postID, !self.pausedByReader else { return }
+                guard self.activePostID == postID, self.isFeedActive, !self.pausedByReader else { return }
                 self.player.play()
             }
         }

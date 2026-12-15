@@ -1425,3 +1425,60 @@ actor SocialAPIRepository {
         return url.scheme?.lowercased() == "https" ? 443 : 80
     }
 }
+
+// MARK: Private messages
+
+extension SocialAPIRepository {
+    private func line(_ dto: Components.Schemas.ChatLine) -> ChatMessage {
+        ChatMessage(id: dto.id, senderID: dto.senderId, body: dto.body, createdAt: dto.createdAt)
+    }
+
+    func inbox(before: Int?) async throws -> ChatBatch<ChatConversation> {
+        switch try await client.directInbox(query: .init(before: before.map { Int64($0) })) {
+        case .ok(let response):
+            let page = try response.body.json
+            return ChatBatch(items: page.results.map { entry in
+                ChatConversation(peer: PostAuthor(id: entry.peerId, username: entry.username, firstName: "", lastName: ""),
+                                 latest: line(entry.latest), unread: entry.unread)
+            }, hasMore: page.hasMore)
+        case .undocumented(let code, _):
+            throw APIServiceError.undocumentedStatus(code)
+        }
+    }
+
+    func history(peer: Int, before: Int? = nil, after: Int? = nil) async throws -> ChatBatch<ChatMessage> {
+        switch try await client.directHistory(
+            path: .init(peerId: peer),
+            query: .init(after: after.map { Int64($0) }, before: before.map { Int64($0) })
+        ) {
+        case .ok(let response):
+            let page = try response.body.json
+            return ChatBatch(items: page.results.map(line), hasMore: page.hasMore)
+        case .undocumented(let code, _):
+            throw APIServiceError.undocumentedStatus(code)
+        }
+    }
+
+    func sendMessage(peer: Int, text: String, key: UUID) async throws -> ChatMessage {
+        switch try await client.directSend(path: .init(peerId: peer), body: .json(.init(clientId: key.uuidString, body: text))) {
+        case .created(let response):
+            return line(try response.body.json)
+        case .undocumented(let code, _):
+            throw APIServiceError.undocumentedStatus(code)
+        }
+    }
+
+    func readMessages(peer: Int, through: Int) async throws {
+        switch try await client.directRead(path: .init(peerId: peer), body: .json(.init(through: Int64(through)))) {
+        case .noContent: return
+        case .undocumented(let code, _): throw APIServiceError.undocumentedStatus(code)
+        }
+    }
+
+    func reportMessage(id: Int) async throws {
+        switch try await client.directReport(path: .init(messageId: id)) {
+        case .noContent: return
+        case .undocumented(let code, _): throw APIServiceError.undocumentedStatus(code)
+        }
+    }
+}

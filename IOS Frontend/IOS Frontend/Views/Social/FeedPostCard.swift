@@ -600,7 +600,9 @@ struct SaveAttachmentButton: View {
                     }
                 }
             }
-            .sheet(isPresented: $viewingLibrary) {
+            .sheet(isPresented: $viewingLibrary, onDismiss: {
+                Task { await store.refreshAttachment(id) }
+            }) {
                 NavigationStack {
                     if isWorkout { SavedWorkoutsView() } else { SavedMealsView(referenceDate: Date()) }
                 }
