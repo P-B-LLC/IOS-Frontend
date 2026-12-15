@@ -184,6 +184,19 @@ actor WorkoutAPIRepository {
         return LoadedWeek(schedule: result, upcoming: upcoming, library: library)
     }
 
+    /// A social save changes one template, even when the week cannot be loaded.
+    func savedWorkout(id: Int) async throws -> WorkoutSummary {
+        let output = try await client.workoutsRetrieve(path: .init(id: id))
+        switch output {
+        case .ok(let response):
+            let template = try response.body.json
+            guard template.id == id else { throw APIServiceError.malformedResponse }
+            return try Self.summary(from: template)
+        case .undocumented(let statusCode, _):
+            throw APIServiceError.undocumentedStatus(statusCode)
+        }
+    }
+
     /// One workout as the name-suggestion list wants it.
     private static func summary(
         from template: Components.Schemas.WorkoutTemplate

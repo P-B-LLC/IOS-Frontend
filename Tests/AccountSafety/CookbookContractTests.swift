@@ -109,6 +109,76 @@ final class CookbookContractTests: XCTestCase {
 
     // MARK: - Social
 
+    func testWorkoutSaveAndReplayScheduleOnlyTheReturnedCopy() async throws {
+        for status in [201, 200] {
+            let transport = CookbookTransport(status: status, responseBody:
+                #"{"workout":92,"name":"Run (2)","exercise_count":0,"renamed":true,"already_saved":\#(status == 200)}"#)
+            let output = try await client(transport).socialPostsSaveWorkoutCreate(path: .init(id: 31))
+            let copy: Components.Schemas.SavedWorkoutResult
+            switch output {
+            case .created(let response): copy = try response.body.json
+            case .ok(let response): copy = try response.body.json
+            default: return XCTFail("A first save and an existing copy must both decode")
+            }
+            let saves = await transport.sent
+            XCTAssertEqual(saves.map(\.path), ["/api/v1/social/posts/31/save-workout/"])
+            XCTAssertEqual(copy.workout, 92)
+            XCTAssertEqual(copy.alreadySaved, status == 200)
+
+            let schedule = CookbookTransport(status: 201, responseBody: #"""
+            {"id":7,"owner":42,"workout":92,"workout_name":"Run (2)","scheduled_date":"2026-12-17",
+             "created_at":"2026-12-15T12:00:00Z","updated_at":"2026-12-15T12:00:00Z"}
+            """#)
+            _ = try await client(schedule).schedulesCreate(body: .json(.init(workout: copy.workout, scheduledDate: "2026-12-17")))
+            let writes = await schedule.sent
+            XCTAssertEqual(writes.count, 1)
+            let request = try XCTUnwrap(writes.first)
+            XCTAssertEqual(request.path, "/api/v1/schedules/")
+            XCTAssertEqual(try json(request.body) as NSDictionary, ["workout": 92, "scheduled_date": "2026-12-17"])
+        }
+    }
+
+    func testWorkoutEligibilityUsesOriginalAuthorAndVisibleSnapshot() {
+        let author = PostAuthor(id: 2, username: "runner", firstName: "Amy", lastName: "")
+        let viewer = PostAuthor(id: 3, username: "viewer", firstName: "", lastName: "")
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        var run = PostWorkoutSnapshot(title: "Run", workoutType: "running", performedAt: date,
+                                      durationSeconds: 900, exerciseCount: 0, totalSetCount: 0,
+                                      exercises: [], detailsIncluded: false)
+        var original = FeedPost(id: 42, author: author, kind: .workout, caption: "", visibility: .publicToAll,
+                                createdAt: date, viewerFollowsAuthor: false, workout: run)
+        XCTAssertTrue(original.offersWorkoutToSave(viewerID: viewer.id))
+        var repost = FeedPost(id: 54, author: viewer, kind: .repost, caption: "", visibility: .publicToAll,
+                              createdAt: date, viewerFollowsAuthor: false, viewerIsAuthor: true, repostOf: original.displayed)
+        XCTAssertEqual(repost.attachmentID, 42)
+        XCTAssertTrue(repost.offersWorkoutToSave(viewerID: viewer.id))
+        XCTAssertFalse(repost.offersWorkoutToSave(viewerID: author.id))
+        XCTAssertFalse(repost.offersWorkoutToSave(viewerID: nil))
+        repost.moderationStatus = "rejected"
+        XCTAssertFalse(repost.offersWorkoutToSave(viewerID: viewer.id))
+        original.viewerIsAuthor = true
+        XCTAssertFalse(original.offersWorkoutToSave(viewerID: author.id))
+        run.workoutType = "lifting"
+        XCTAssertFalse(run.canSavePlan)
+        run.exerciseCount = 2
+        XCTAssertTrue(run.canSavePlan, "Summaries omit exercise detail rows")
+    }
+
+    func testRepostedRecipeUsesOriginalFoodCountAndOwner() {
+        let author = PostAuthor(id: 2, username: "cook", firstName: "Amy", lastName: "")
+        let reader = PostAuthor(id: 3, username: "viewer", firstName: "", lastName: "")
+        let meal = PostMealSnapshot(name: "Rice", date: "2026-12-15", totalCalories: 150, totalProteinGrams: 3,
+                                    totalCarbohydrateGrams: 32, totalFatGrams: 1, entries: [], entryCount: 1, detailsIncluded: false)
+        let source = RepostedPost(id: 9, author: author, kind: .meal, caption: "", createdAt: Date(), meal: meal)
+        var post = FeedPost(id: 11, author: reader, kind: .repost, caption: "", visibility: .publicToAll,
+                            createdAt: Date(), viewerFollowsAuthor: false, viewerIsAuthor: true, repostOf: source)
+        XCTAssertTrue(post.offersMealToSave(viewerID: reader.id))
+        XCTAssertFalse(post.offersMealToSave(viewerID: author.id))
+        XCTAssertEqual(post.attachmentID, 9)
+        post.repostOf?.meal?.entryCount = 0
+        XCTAssertFalse(post.offersMealToSave(viewerID: reader.id))
+    }
+
     func testSavingSomeonesMealSendsTheChosenCookbook() async throws {
         let transport = CookbookTransport(
             status: 201, responseBody: #"{"meal":12,"name":"Lunch","item_count":1,"renamed":false,"already_saved":false}"#)
@@ -213,7 +283,7 @@ final class CookbookContractTests: XCTestCase {
                             createdAt: created, viewerFollowsAuthor: true, cookbook: summary)
         XCTAssertTrue(post.isRenderable)
         XCTAssertEqual(post.displayed.cookbook, summary)
-        XCTAssertFalse(post.offersMealToSave)
+        XCTAssertFalse(post.offersMealToSave(viewerID: 3))
 
         let original = RepostedPost(id: 10, author: author, kind: .cookbook, caption: "My dinners",
                                     createdAt: created, cookbook: summary)

@@ -69,6 +69,10 @@ final class WorkoutStore {
     }
     private var connectionGeneration = UUID()
     private let scheduleReads = CalendarReadGate()
+    // When an older week read finishes after a direct library import, it
+    // must not drop the newly received template.
+    private var importRevision: UInt64 = 0
+    private var importedAt: [Int: UInt64] = [:]
     /// Invalidates dependent planner data even if this week's rows are unchanged.
     private(set) var calendarRevision: UInt64 = 0
 
@@ -315,6 +319,7 @@ final class WorkoutStore {
         isSaving = false
         // One user's workout names must never be offered to the next.
         knownWorkouts = []
+        importedAt = [:]
         postableSessions = []
         previousSets = [:]
         sessionOverviews = [:]
@@ -701,6 +706,48 @@ final class WorkoutStore {
 
     // MARK: - Day management
 
+    func isScheduled(templateID id: Int, on date: Date) -> Bool {
+        let key = Self.dateString(date)
+        return workouts(onDate: date).contains { $0.serverID == id && $0.scheduledDate == key }
+    }
+
+    /// The server returned the reader's private copy. Never match by name,
+    /// which may collide with a different workout the reader already has.
+    func receiveSocialWorkout(id: Int, on day: Date?) async -> String? {
+        let generation = connectionGeneration
+        guard let day else { return await importSavedWorkout(id: id) }
+        guard canPlan(on: day) else { return SaveFailure.beyondPlanningWindow }
+        if isScheduled(templateID: id, on: day) { return nil }
+        let success = await scheduleTemplate(id: id, on: day)
+        guard connectionGeneration == generation else { return SaveFailure.notConnected }
+        if success && isScheduled(templateID: id, on: day) { return nil }
+        // The copy is still real even if writing or reading the day failed.
+        let failure = persistenceError ?? String(localized: "That workout could not be added to the day.", bundle: .app, locale: .app)
+        if !knownWorkouts.contains(where: { $0.serverID == id }) {
+            _ = await importSavedWorkout(id: id)
+        }
+        return failure
+    }
+
+    private func importSavedWorkout(id: Int) async -> String? {
+        guard let repository else { return SaveFailure.notConnected }
+        let generation = connectionGeneration
+        let before = knownWorkouts.first { $0.serverID == id }
+        do {
+            let copy = try await repository.savedWorkout(id: id)
+            guard connectionGeneration == generation else { return SaveFailure.notConnected }
+            // An edit or deletion while the read was in flight takes priority.
+            guard knownWorkouts.first(where: { $0.serverID == id }) == before else { return nil }
+            importRevision &+= 1
+            importedAt[id] = importRevision
+            knownWorkouts.removeAll { $0.serverID == id }
+            knownWorkouts.insert(copy, at: 0)
+            return nil
+        } catch {
+            return error.userFacingMessage
+        }
+    }
+
     /// Schedules a workout the user already has on a date.
     ///
     /// Separate from `saveWorkout`, which writes the draft's chosen plan.
@@ -713,6 +760,10 @@ final class WorkoutStore {
     /// rather than closing as though it had worked.
     @discardableResult
     func scheduleKnownWorkout(_ summary: WorkoutSummary, on date: Date) async -> Bool {
+        await scheduleTemplate(id: summary.serverID, on: date)
+    }
+
+    private func scheduleTemplate(id: Int, on date: Date) async -> Bool {
         guard let repository else {
             persistenceError = SaveFailure.notConnected
             return false
@@ -728,7 +779,7 @@ final class WorkoutStore {
 
         do {
             try await repository.scheduleExistingWorkout(
-                templateID: summary.serverID,
+                templateID: id,
                 on: Self.dateString(date)
             )
             guard connectionGeneration == generation else { return false }
@@ -2154,6 +2205,7 @@ final class WorkoutStore {
             try await repository.deleteSavedWorkout(id: workout.id)
             guard connectionGeneration == generation else { return }
             scheduleReads.invalidate()
+            importedAt[workout.id] = nil
             knownWorkouts.removeAll { $0.id == workout.id }
             await reloadWeek(
                 using: repository,
@@ -2287,6 +2339,7 @@ final class WorkoutStore {
     ) async -> Bool {
         guard connectionGeneration == generation else { return false }
         let readID = scheduleReads.begin()
+        let libraryRevision = importRevision
         if showsLoadingState { isLoading = true }
         // The flag is cleared no matter how this exits. Leaving it set after a
         // stale return would disable every editing control with nothing on
@@ -2313,7 +2366,10 @@ final class WorkoutStore {
             // Names to offer when creating a workout, built from the templates
             // the schedule was built from. This was a second sequential request
             // for rows the first one had already read.
-            knownWorkouts = loaded.library
+            let newer = knownWorkouts.filter { (importedAt[$0.serverID] ?? 0) > libraryRevision }
+            let newerIDs = Set(newer.map(\.serverID))
+            knownWorkouts = newer + loaded.library.filter { !newerIDs.contains($0.serverID) }
+            importedAt = importedAt.filter { $0.value > libraryRevision }
             return true
         } catch {
             guard connectionGeneration == generation, scheduleReads.accepts(readID) else { return false }

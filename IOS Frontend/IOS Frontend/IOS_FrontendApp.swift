@@ -763,11 +763,11 @@ private struct AppRootView: View {
             // this store does not hold. Without these the copy sat on the
             // server and stayed missing from Saved workouts until the next
             // launch, which reads as the save having quietly failed.
-            socialStore.onSavedWorkoutsChanged = { [workoutStore] in
-                await workoutStore.reloadSchedule()
+            socialStore.onSavedWorkoutsChanged = { [workoutStore] id, date in
+                await workoutStore.receiveSocialWorkout(id: id, on: date)
             }
-            socialStore.onSavedMealsChanged = { [foodTrackingStore] in
-                await foodTrackingStore.reloadSavedMeals()
+            socialStore.onSavedMealsChanged = { [foodTrackingStore] cookbookID in
+                await foodTrackingStore.reloadSavedMeals(destination: cookbookID)
             }
             await socialStore.connect(
                 configuration: authentication.configuration,

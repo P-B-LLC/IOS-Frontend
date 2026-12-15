@@ -18,6 +18,6 @@ xcodebuild -project 'IOS Frontend/IOS Frontend.xcodeproj' -scheme 'IOS Frontend'
     REPBASE_API_URL="$REPBASE_API_URL" build 2>&1 | tee "$build_dir/build.log"
 if [ "${INSTALL_SIMULATOR:-0}" = 1 ]; then
     xcrun simctl install booted "$build_dir/Build/Products/Debug-iphonesimulator/Rytivo.app"
-    xcrun simctl launch booted com.pbllc.rytivo
+    xcrun simctl launch --terminate-running-process booted com.pbllc.rytivo -social.newFeed YES
 fi
 echo "Build retained at: $build_dir"

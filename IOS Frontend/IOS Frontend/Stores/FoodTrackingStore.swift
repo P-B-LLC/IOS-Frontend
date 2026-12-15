@@ -465,9 +465,9 @@ final class FoodTrackingStore {
         }
     }
 
-    func reloadCookbookLibrary(cookbookID: Int? = nil, minimumInterval: TimeInterval = 0) async {
+    func reloadCookbookLibrary(cookbookID: Int? = nil, minimumInterval: TimeInterval = 0, afterWrite: Bool = false) async {
         guard let repository else { cookbookError = SaveFailure.notConnected; return }
-        if isLoadingCookbooks && currentLibraryCookbookID == cookbookID { return }
+        if !afterWrite && isLoadingCookbooks && currentLibraryCookbookID == cookbookID { return }
         activeCookbookID = cookbookID
         let recipesAreFresh = cookbookID.map { id in
             recipeRefreshDates[id].map { Date().timeIntervalSince($0) < minimumInterval } ?? false
@@ -975,9 +975,14 @@ final class FoodTrackingStore {
     /// Saving somebody else's meal from a post adds a row this store holds
     /// but did not write, so there has to be something to call that is not
     /// the whole first-load.
-    func reloadSavedMeals() async {
+    func reloadSavedMeals(destination: Int? = nil) async {
+        // Supersede a pre-save read even when the picker was loading this
+        // same cookbook. Its result could otherwise hide the new recipe.
+        librarySync.wrote()
+        lastCookbooksRefresh = nil
         recipeRefreshDates = [:]
-        await reloadCookbookLibrary(cookbookID: activeCookbookID)
+        let selection = destination ?? activeCookbookID
+        await reloadCookbookLibrary(cookbookID: selection, afterWrite: true)
     }
 
     private func refreshRecentFoods() {

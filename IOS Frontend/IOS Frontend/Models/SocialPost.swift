@@ -116,6 +116,7 @@ nonisolated struct PostWorkoutSnapshot: Equatable, Hashable, Sendable {
     var workoutType: String?
     var performedAt: Date
     var durationSeconds: Int?
+    var activity: String? = nil
     var exerciseCount: Int
     var totalSetCount: Int
     var totalVolumeKg: Decimal?
@@ -125,6 +126,16 @@ nonisolated struct PostWorkoutSnapshot: Equatable, Hashable, Sendable {
     /// above are right, and `exercises` is empty because it was not sent,
     /// not because there are none. The post's own read has them.
     var detailsIncluded: Bool = true
+
+    var plannedActivity: WorkoutActivity? {
+        if let activity, let known = WorkoutActivity(rawValue: activity) { return known }
+        guard let workoutType, let family = WorkoutType(rawValue: workoutType) else { return nil }
+        return .legacyDefault(for: family)
+    }
+
+    var canSavePlan: Bool {
+        exerciseCount > 0 || plannedActivity?.usesSets == false
+    }
 }
 
 nonisolated struct PostFoodLine: Identifiable, Equatable, Hashable, Sendable {
@@ -347,20 +358,24 @@ nonisolated struct FeedPost: Identifiable, Equatable, Hashable, Sendable {
         }
     }
 
-    /// Whether this post offers a workout the reader could take for
-    /// themselves. Their own is already theirs, and a workout with no
-    /// exercises recorded is nothing to save.
-    var offersWorkoutToSave: Bool {
-        guard !viewerIsAuthor else { return false }
-        // The count, not the rows: a summary has the one without the other.
-        return (displayed.workout?.exerciseCount ?? 0) > 0
+    /// A repost has a separate author and engagement, but the same library copy.
+    var attachmentID: Int { repostOf?.id ?? id }
+
+    func canKeepAttachment(viewerID: Int?) -> Bool {
+        guard isPublished else { return false }
+        if let repostOf {
+            guard let viewerID else { return false }
+            return repostOf.author.id != viewerID
+        }
+        return !viewerIsAuthor
     }
 
-    /// Whether this post offers a meal the reader could keep. Their own is
-    /// already theirs, and a meal with no food in it is nothing to save.
-    var offersMealToSave: Bool {
-        guard !viewerIsAuthor else { return false }
-        return (displayed.meal?.foodCount ?? 0) > 0
+    func offersWorkoutToSave(viewerID: Int?) -> Bool {
+        canKeepAttachment(viewerID: viewerID) && displayed.workout?.canSavePlan == true
+    }
+
+    func offersMealToSave(viewerID: Int?) -> Bool {
+        canKeepAttachment(viewerID: viewerID) && (displayed.meal?.foodCount ?? 0) > 0
     }
 
     /// Whether this post can be reported or its author blocked. Neither is
@@ -408,6 +423,7 @@ nonisolated struct FeedPost: Identifiable, Equatable, Hashable, Sendable {
 /// names are unique per person, and everyone has a "Meal 1", so a copy very
 /// often lands under a different name and the app has to say which.
 nonisolated struct SavedMealOutcome: Equatable, Hashable, Sendable {
+    let mealID: Int
     let name: String
     let itemCount: Int
     let wasRenamed: Bool
@@ -506,6 +522,7 @@ nonisolated enum PostReportReason: String, CaseIterable, Identifiable, Sendable 
 /// arrives under a name saying where it came from, and the app has to be able
 /// to tell you which one you got.
 nonisolated struct SavedWorkoutOutcome: Equatable, Hashable, Sendable {
+    let workoutID: Int
     let name: String
     let exerciseCount: Int
     let wasRenamed: Bool

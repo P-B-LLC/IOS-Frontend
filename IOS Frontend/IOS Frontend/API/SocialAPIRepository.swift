@@ -606,6 +606,7 @@ actor SocialAPIRepository {
         case .created(let response):
             let result = try response.body.json
             return SavedWorkoutOutcome(
+                workoutID: result.workout,
                 name: result.name,
                 exerciseCount: result.exerciseCount,
                 wasRenamed: result.renamed
@@ -615,13 +616,14 @@ actor SocialAPIRepository {
         case .ok(let response):
             let result = try response.body.json
             return SavedWorkoutOutcome(
+                workoutID: result.workout,
                 name: result.name,
                 exerciseCount: result.exerciseCount,
                 wasRenamed: result.renamed,
                 wasAlreadySaved: true
             )
-        case .undocumented(let statusCode, _):
-            throw APIServiceError.undocumentedStatus(statusCode)
+        case .undocumented(let statusCode, let payload):
+            throw await RepbaseAPIHTTPError.decode(statusCode: statusCode, payload: payload, unlabeled: ["post"])
         }
     }
 
@@ -639,6 +641,7 @@ actor SocialAPIRepository {
         case .created(let response):
             let result = try response.body.json
             return SavedMealOutcome(
+                mealID: result.meal,
                 name: result.name,
                 itemCount: result.itemCount,
                 wasRenamed: result.renamed
@@ -647,6 +650,7 @@ actor SocialAPIRepository {
         case .ok(let response):
             let result = try response.body.json
             return SavedMealOutcome(
+                mealID: result.meal,
                 name: result.name,
                 itemCount: result.itemCount,
                 wasRenamed: result.renamed,
@@ -1311,6 +1315,7 @@ actor SocialAPIRepository {
             workoutType: payload.workoutType,
             performedAt: payload.performedAt,
             durationSeconds: payload.durationSeconds,
+            activity: payload.activity,
             exerciseCount: payload.exerciseCount,
             totalSetCount: payload.totalSetCount,
             totalVolumeKg: payload.totalVolumeKg.flatMap { Decimal(string: $0) },

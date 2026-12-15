@@ -46,7 +46,7 @@ struct SocialFeedView: View {
     /// One card, in whichever design is switched on.
     @ViewBuilder
     private func card(for post: FeedPost, timeOfDay: HomeTimeOfDay) -> some View {
-        if usesNewFeed {
+        if usesNewFeed, post.displayed.cookbook == nil, post.displayed.planner == nil {
             FeedPostCard(
                 post: post,
                 timeOfDay: timeOfDay,
@@ -54,7 +54,8 @@ struct SocialFeedView: View {
                 openAuthor: { visiting = VisitedPerson(id: $0) },
                 openPost: { opened = post.id },
                 openAttachment: { reading = CommentedPost(id: post.id) },
-                openTakes: { answering = CommentedPost(id: post.displayed.id) }
+                openTakes: { answering = CommentedPost(id: post.displayed.id) },
+                coverChanged: { cardSheetPresented = $0 }
             )
             // Two thresholds stand in for a fraction: enough to tell the
             // card that fills the screen from one that merely qualifies.
@@ -84,6 +85,8 @@ struct SocialFeedView: View {
     /// Whether anything is over the feed: a sheet, or a screen pushed on it.
     private var isFeedCovered: Bool {
         commenting != nil || isTuning || reading != nil || answering != nil || takingOf != nil
+            || isComposing || isSearching || opened != nil || visiting != nil || cardSheetPresented
+            || viewingWorkouts || viewingCookbooks
     }
 
     private struct FeedLoad: Equatable {
@@ -154,6 +157,9 @@ struct SocialFeedView: View {
     @State private var initialSearchText = ""
     /// Whether the For You tuning sheet is up.
     @State private var isTuning = false
+    @State private var cardSheetPresented = false
+    @State private var viewingWorkouts = false
+    @State private var viewingCookbooks = false
     /// Whose profile is open, if anyone's.
     @State private var visiting: VisitedPerson?
 
@@ -318,8 +324,10 @@ struct SocialFeedView: View {
                     }
                 }
             }
+            .scrollTargetLayout(isEnabled: usesNewFeed)
             .padding(.bottom, RepbaseDesign.bottomBarClearance)
         }
+        .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
         // Search, Post and the feed tabs remain reachable while the feed
         // scrolls. Presenting search does not replace or reset this scroll.
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -352,8 +360,14 @@ struct SocialFeedView: View {
         .toolbar(.hidden, for: .navigationBar)
         .homeTimeScreen(timeOfDay)
         .repbaseToast(saveConfirmation) { destination in
-            navigate(destination)
+            switch destination {
+            case .workouts: viewingWorkouts = true
+            case .food: viewingCookbooks = true
+            default: navigate(destination)
+            }
         }
+        .sheet(isPresented: $viewingWorkouts) { NavigationStack { SavedWorkoutsView() } }
+        .sheet(isPresented: $viewingCookbooks) { NavigationStack { SavedMealsView(referenceDate: Date()) } }
         .fullScreenCover(isPresented: $isComposing, onDismiss: {
             Task { await store.refreshPublicationStatuses() }
         }) {
@@ -480,6 +494,9 @@ struct SocialFeedView: View {
             .onDisappear { playback.stop() }
             .onAppear { usesNewFeed = SocialFeedExperience.isEnabled }
             .onChange(of: store.featuresRevision) { usesNewFeed = SocialFeedExperience.isEnabled }
+            .onChange(of: usesNewFeed) { _, enabled in
+                if !enabled { playback.stop() }
+            }
             .onChange(of: scenePhase) { (_: ScenePhase, phase: ScenePhase) in
                 if phase == .active { Task { await store.refreshFeatures() } }
             }
@@ -518,53 +535,34 @@ struct SocialFeedView: View {
     }
 
     private func socialHeader(timeOfDay: HomeTimeOfDay) -> some View {
-        VStack(spacing: 12) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Social")
-                        .font(.community(.title, weight: .bold))
-                        .foregroundStyle(timeOfDay.canvasPrimaryText)
-                    Text("A little inspiration. A lot of you.")
-                        .font(.community(.footnote))
-                        .foregroundStyle(timeOfDay.canvasSecondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                NavigationLink {
-                    NotificationsView()
-                } label: {
-                    Image(systemName: "bell")
-                        .font(.community(.headline))
-                        .foregroundStyle(timeOfDay.canvasPrimaryText)
-                        .frame(width: 44, height: 44)
-                        .background(SocialSearchStyle.softSurface, in: Circle())
-                        .overlay(alignment: .topTrailing) {
-                            if store.unreadNotifications > 0 {
-                                Circle()
-                                    .fill(timeOfDay.accent)
-                                    .frame(width: 7, height: 7)
-                                    .padding(8)
-                            }
+        HStack(spacing: 8) {
+            Text("Social")
+                .font(.community(.title2, weight: .bold))
+                .foregroundStyle(timeOfDay.canvasPrimaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+            Spacer(minLength: 0)
+            searchButton(timeOfDay: timeOfDay)
+            NavigationLink {
+                NotificationsView()
+            } label: {
+                Image(systemName: "bell")
+                    .font(.community(.headline))
+                    .foregroundStyle(timeOfDay.canvasPrimaryText)
+                    .frame(width: 44, height: 44)
+                    .overlay(alignment: .topTrailing) {
+                        if store.unreadNotifications > 0 {
+                            Circle().fill(timeOfDay.accent).frame(width: 8, height: 8).padding(7)
                         }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Notifications")
-                .accessibilityValue(store.unreadNotifications > 0 ? Text("Unread notifications") : Text("No unread notifications"))
+                    }
             }
-
-            // One persistent transition source, not duplicate sources inside
-            // ViewThatFits. The icon-only control leaves room for every
-            // localized Post label without filling the row with a prompt.
-            HStack(spacing: 10) {
-                searchButton(timeOfDay: timeOfDay)
-                Spacer(minLength: 0)
-                postButton(timeOfDay: timeOfDay)
-            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Notifications")
+            .accessibilityValue(store.unreadNotifications > 0 ? Text("Unread notifications") : Text("No unread notifications"))
+            postButton(timeOfDay: timeOfDay)
         }
         .padding(.horizontal, RepbaseDesign.pageInset)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
+        .padding(.top, 4)
     }
 
     private func searchButton(timeOfDay: HomeTimeOfDay) -> some View {
@@ -589,13 +587,11 @@ struct SocialFeedView: View {
         Button {
             isComposing = true
         } label: {
-            Label("Post", systemImage: "plus")
-                .font(.community(size: 14, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .fixedSize()
-                .padding(.horizontal, 22)
-                .frame(minHeight: 44)
-                .background(timeOfDay.accent, in: Capsule())
+            Image(systemName: "plus")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(timeOfDay.onPrimaryAction)
+                .frame(width: 48, height: 44)
+                .background(timeOfDay.primaryActionSurface, in: RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Create post")
@@ -610,18 +606,17 @@ struct SocialFeedView: View {
                     }
                 } label: {
                     Text(mode.title)
-                        .font(.community(.footnote, weight: feedMode == mode ? .semibold : .regular))
+                        .font(.community(.subheadline, weight: feedMode == mode ? .bold : .regular))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .foregroundStyle(
-                            feedMode == mode
-                                ? timeOfDay.onPrimaryAction
-                                : timeOfDay.canvasSecondaryText
-                        )
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .frame(minHeight: 44)
-                        .background(feedMode == mode ? timeOfDay.primaryActionSurface : Color.clear, in: Capsule())
+                        .minimumScaleFactor(0.78)
+                        .foregroundStyle(feedMode == mode ? timeOfDay.canvasPrimaryText : timeOfDay.canvasSecondaryText)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                        .overlay(alignment: .bottom) {
+                            if feedMode == mode {
+                                Capsule().fill(timeOfDay.accent).frame(width: 24, height: 3)
+                            }
+                        }
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(feedMode == mode ? [.isSelected] : [])
@@ -642,7 +637,7 @@ struct SocialFeedView: View {
             }
         }
         .padding(.horizontal, RepbaseDesign.pageInset)
-        .padding(.vertical, 8)
+        .padding(.bottom, 8)
     }
 
     private func publicationConfirmation(id: UUID, timeOfDay: HomeTimeOfDay) -> some View {
@@ -947,7 +942,7 @@ struct SocialFeedView: View {
                             ? String(localized: "Meal already saved", bundle: .app, locale: .app)
                             : String(localized: "Meal saved", bundle: .app, locale: .app),
                         accessibilityMessage: meal.message,
-                        actionTitle: String(localized: "Log", bundle: .app, locale: .app, comment: "Toast button that opens Food to log the saved meal"),
+                        actionTitle: String(localized: "View", bundle: .app, locale: .app),
                         destination: .food
                     )
                 }
@@ -1011,7 +1006,6 @@ struct PostCard: View {
 
     /// Set when Report was chosen, which raises the reasons.
     @State private var reportingPost: FeedPost?
-    @State private var choosingCookbook = false
     @State private var openingCookbook = false
 
     /// The shape the photo was posted at, once its bytes have arrived.
@@ -1138,6 +1132,10 @@ struct PostCard: View {
                     unsupportedBody
                 }
 
+                if shown.workout != nil || shown.meal != nil {
+                    SaveAttachmentButton(post: post, timeOfDay: timeOfDay)
+                }
+
                 if post.isPublished {
                     PostActionBar(post: post, timeOfDay: timeOfDay, openComments: openComments)
                         .padding(.top, 2)
@@ -1150,13 +1148,6 @@ struct PostCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(item: $reportingPost) { target in
             PostReportSheet(post: target, timeOfDay: timeOfDay)
-        }
-        .sheet(isPresented: $choosingCookbook) {
-            NavigationStack {
-                CookbookPickerView(failureMessage: { store.errorMessage }) { book in
-                    await store.saveMeal(from: post, cookbookID: book.id)
-                }
-            }
         }
         .sheet(isPresented: $openingCookbook) { NavigationStack { PublishedCookbookView(post: post) } }
     }
@@ -1384,13 +1375,6 @@ struct PostCard: View {
 
                 Spacer(minLength: 4)
 
-                if post.offersWorkoutToSave {
-                    saveWorkoutButton
-                } else {
-                    Image(systemName: "chevron.forward")
-                        .font(.community(size: 10, weight: .bold))
-                        .foregroundStyle(timeOfDay.accent)
-                }
             }
 
             // The work and the time it took, which is what a reader is
@@ -1524,7 +1508,6 @@ struct PostCard: View {
                 macro("\(meal.totalCarbohydrateGrams.nutritionText)g", "carbs", Color(hex: 0x3F8C92))
                 macro("\(meal.totalFatGrams.nutritionText)g", "fat", Color(hex: 0x9D5A8F))
                 Spacer(minLength: 0)
-                if post.offersMealToSave { saveMealButton }
             }
         }
         .padding(12)
@@ -1579,19 +1562,6 @@ struct PostCard: View {
         return sets == 1 ? "1 working set" : "\(sets) working sets"
     }
 
-    /// Takes the workout into your own. Offered only on somebody else's post:
-    /// your own is already in your workouts.
-    @ViewBuilder
-    private var saveWorkoutButton: some View {
-        saveChip(
-            isSaving: store.isSavingWorkout(from: post.id),
-            isSaved: post.viewerHasSaved,
-            tint: timeOfDay.accent
-        ) {
-            await store.saveWorkout(from: post)
-        }
-    }
-
     /// A post of a kind this build has never heard of. Drawn as a placeholder
     /// rather than skipped, so the feed does not silently go short.
     private var unsupportedBody: some View {
@@ -1605,68 +1575,6 @@ struct PostCard: View {
     }
 
     // MARK: - Pieces
-
-    /// The meal equivalent of Save workout. A meal is worth keeping for the
-    /// same reason a workout is: you want to eat it again without typing it
-    /// back in food by food.
-    private var saveMealButton: some View {
-        saveChip(
-            isSaving: store.isSavingMeal(from: post.id),
-            isSaved: post.viewerHasSaved,
-            tint: RepbaseDesign.success
-        ) {
-            choosingCookbook = true
-        }
-    }
-
-    /// "Save", as a chip rather than a line of text with a glyph in front.
-    ///
-    /// It sits inside a card that already says MEAL or WORKOUT, so the noun
-    /// was being read twice and the button was the longest thing on its row.
-    /// A filled capsule also gives it an edge to aim at: bare label text
-    /// hit-tests the glyphs, which is a smaller target than it looks.
-    ///
-    /// Tinted to the card it sits in, so the one green thing on a green card
-    /// is the only control on it.
-    private func saveChip(
-        isSaving: Bool,
-        isSaved: Bool,
-        tint: Color,
-        action: @escaping () async -> Void
-    ) -> some View {
-        // Done, and drawn as done: a tick, the word, and the tint dropped to
-        // the muted grey every other finished thing in the app uses. The
-        // filled accent capsule reads as "press me", and pressing it again
-        // could only ever answer that there was nothing to do.
-        let done = isSaved && !isSaving
-        let colour = done ? timeOfDay.secondaryText : tint
-
-        return Button {
-            Task { await action() }
-        } label: {
-            HStack(spacing: 5) {
-                if isSaving {
-                    ProgressView().controlSize(.mini)
-                } else {
-                    Image(systemName: done ? "checkmark" : "plus")
-                        .font(.community(size: 10, weight: .bold))
-                }
-                Text(isSaving ? "Saving" : (done ? "Saved" : "Save"))
-                    .font(.community(size: 11, weight: .bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(colour)
-            .padding(.horizontal, 11)
-            .frame(height: 28)
-            .background(Capsule().fill(colour.opacity(done ? 0.10 : 0.15)))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .disabled(isSaving || done)
-        // Says why it cannot be pressed, rather than only looking unpressable.
-        .accessibilityHint(done ? "Already saved to your library" : "")
-    }
 
     /// "1 serving", "2 servings" -- the amount, not just the food.
     private func servingsText(_ value: Decimal) -> LocalizedStringKey {
