@@ -91,8 +91,21 @@ for appearance in light dark; do
             SIMCTL_CHILD_REPBASE_APPEARANCE="$appearance" \
             xcrun simctl launch --terminate-running-process "$device" com.pbllc.rytivo -social.newFeed YES -AppleLanguages '(en)'
         # Allow a cold launch to draw the sheet on a busy simulator.
-        sleep 5
-        xcrun simctl io "$device" screenshot "$output/social-$social-$appearance.png"
+        case "$social" in
+            compose*) sleep 10 ;;
+            *) sleep 5 ;;
+        esac
+        shot="$output/social-$social-$appearance.png"
+        xcrun simctl io "$device" screenshot "$shot"
+        # Retry a capture of the blank launch screen on a cold simulator.
+        case "$social" in
+            compose*)
+                if [ "$(wc -c < "$shot")" -lt 100000 ]; then
+                    sleep 8
+                    xcrun simctl io "$device" screenshot "$shot"
+                fi
+                ;;
+        esac
     done
     capture "home-$appearance" "$appearance" populated
     capture "food-$appearance" "$appearance" populated home.food

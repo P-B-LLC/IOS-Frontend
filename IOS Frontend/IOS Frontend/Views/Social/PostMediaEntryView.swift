@@ -6,9 +6,7 @@ import UIKit
 /// Apple's picker owns the grid. The app receives only the item the user taps.
 struct PostMediaEntryView: View {
     @Binding var pickedMedia: PhotosPickerItem?
-    let isOpeningCamera: Bool
     let message: String?
-    let onCamera: () -> Void
     let onAttach: () -> Void
 
     @Environment(\.scenePhase) private var scenePhase
@@ -24,27 +22,6 @@ struct PostMediaEntryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Text("Camera roll")
-                    .font(.community(.title2, weight: .bold))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                if hasCamera {
-                    Button(action: onCamera) {
-                        Label(isOpeningCamera ? "Opening camera…" : "Camera", systemImage: "camera.fill")
-                            .font(.community(.subheadline, weight: .bold))
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 44)
-                            .foregroundStyle(theme.onPrimaryAction)
-                            .background(theme.primaryActionSurface, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isOpeningCamera)
-                }
-            }
-            .padding(.horizontal, RepbaseDesign.pageInset)
-            .padding(.vertical, 10)
-
             if let message {
                 Text(message)
                     .font(.community(.footnote))
@@ -73,6 +50,9 @@ struct PostMediaEntryView: View {
                 Label("Choose from camera roll", systemImage: "photo.on.rectangle")
             }
             .photosPickerStyle(.inline)
+            // The composer owns the close button. Keep album navigation,
+            // search and the system privacy controls available.
+            .photosPickerDisabledCapabilities(.selectionActions)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityIdentifier("post.library")
 
@@ -106,7 +86,7 @@ struct PostMediaEntryView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { refreshPermissions() }
         }
-        .onChange(of: isOpeningCamera) { refreshPermissions() }
+        .onChange(of: message) { refreshPermissions() }
     }
 
     private func refreshPermissions() {

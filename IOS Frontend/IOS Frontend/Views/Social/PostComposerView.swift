@@ -89,7 +89,7 @@ struct PostComposerView: View {
     }
 
     // Screenshot fixtures have no account. Render the connected layout,
-    // but never enable Share or send a submission from them.
+    // but block interaction and submission from these fixtures.
     private var isPreview: Bool {
 #if DEBUG
         ProcessInfo.processInfo.environment["REPBASE_SOCIAL_PREVIEW"]?.hasPrefix("compose") == true
@@ -128,7 +128,9 @@ struct PostComposerView: View {
             .onChange(of: pickedMedia) { _, item in
                 guard let item else { return }
                 pickedMedia = nil
-                if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+                let types = item.supportedContentTypes
+                if types.contains(where: { $0.conforms(to: .movie) }) &&
+                    !types.contains(where: { $0.conforms(to: .livePhoto) }) {
                     importVideo(item: item)
                 } else if pendingVideoPostID == nil {
                     importPhoto(item: item)
@@ -191,9 +193,7 @@ struct PostComposerView: View {
                         .padding(.horizontal, RepbaseDesign.pageInset)
                     PostMediaEntryView(
                         pickedMedia: $pickedMedia,
-                        isOpeningCamera: isOpeningCamera,
                         message: cameraMessage,
-                        onCamera: { Task { await openCamera() } },
                         onAttach: { choosingSource = true }
                     )
                     .disabled(importing != nil || isOpeningCamera)
@@ -217,7 +217,24 @@ struct PostComposerView: View {
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            if editing != nil {
+            if !hasContent && UIImagePickerController.isSourceTypeAvailable(.camera) {
+                Button {
+                    Task { await openCamera() }
+                } label: {
+                    ZStack {
+                        Circle().fill(theme.primaryActionSurface)
+                        if isOpeningCamera {
+                            ProgressView().tint(theme.onPrimaryAction)
+                        } else {
+                            Image(systemName: "camera.fill").foregroundStyle(theme.onPrimaryAction)
+                        }
+                    }
+                    .frame(width: 44, height: 44)
+                }
+                .disabled(importing != nil || isOpeningCamera)
+                .accessibilityLabel("Open camera")
+                .accessibilityIdentifier("post.camera")
+            } else if editing != nil {
                 Button("Done") { editing = nil }
                     .frame(minWidth: 44, minHeight: 44)
             } else {
@@ -260,18 +277,22 @@ struct PostComposerView: View {
 
     private var captionField: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            TextField("Write a caption…", text: $draft.caption, axis: .vertical)
-                .focused($editing, equals: .caption)
-                .lineLimit(2...6)
-                .font(.community(.body))
-                .textInputAutocapitalization(.sentences)
-                .accessibilityLabel("Caption")
-                .accessibilityIdentifier("post.caption")
-                .onChange(of: draft.caption) { _, value in
-                    if value.count > Self.captionLimit {
-                        draft.caption = String(value.prefix(Self.captionLimit))
-                    }
+            TextField(
+                "Caption", text: $draft.caption,
+                prompt: Text("Write a caption…").foregroundStyle(theme.primaryText.opacity(0.64)),
+                axis: .vertical
+            )
+            .focused($editing, equals: .caption)
+            .lineLimit(2...6)
+            .font(.community(.body))
+            .textInputAutocapitalization(.sentences)
+            .accessibilityLabel("Caption")
+            .accessibilityIdentifier("post.caption")
+            .onChange(of: draft.caption) { _, value in
+                if value.count > Self.captionLimit {
+                    draft.caption = String(value.prefix(Self.captionLimit))
                 }
+            }
             if !draft.caption.isEmpty {
                 Text("\(draft.caption.count)/\(Self.captionLimit)")
                     .font(.community(.caption2).monospacedDigit())
@@ -343,7 +364,8 @@ struct PostComposerView: View {
                 .opacity(canPost || isPreview ? 1 : 0.45)
         }
         .buttonStyle(.plain)
-        .disabled(!canPost)
+        .disabled(!canPost && !isPreview)
+        .allowsHitTesting(!isPreview)
         .accessibilityIdentifier("post.share")
     }
 
@@ -921,14 +943,49 @@ struct PostComposerView: View {
 private struct LocalClipPreview: View {
     let url: URL
     @State private var player: AVPlayer?
+    @State private var poster: UIImage?
 
     var body: some View {
-        VideoPlayer(player: player)
-            .background(.black)
-            .onAppear { player = AVPlayer(url: url) }
-            .onDisappear {
-                player?.pause()
-                player = nil
+        ZStack {
+            Color.black
+            if let player {
+                VideoPlayer(player: player)
+            } else {
+                Button {
+                    let clip = AVPlayer(url: url)
+                    player = clip
+                    clip.play()
+                } label: {
+                    ZStack {
+                        if let poster {
+                            Image(uiImage: poster)
+                                .resizable()
+                                .scaledToFit()
+                        }
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 24, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 64, height: 64)
+                            .background(.black.opacity(0.58), in: Circle())
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Play video")
             }
+        }
+        .task(id: url) {
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            generator.maximumSize = CGSize(width: 960, height: 960)
+            generator.appliesPreferredTrackTransform = true
+            if let frame = try? await generator.image(at: .zero), !Task.isCancelled {
+                poster = UIImage(cgImage: frame.image)
+            }
+        }
+        .onDisappear {
+            player?.pause()
+            player = nil
+        }
     }
 }
