@@ -72,6 +72,16 @@ final class RemoteImageCache {
         images.object(forKey: Self.key(url, maxPixel) as NSString)
     }
 
+#if DEBUG
+    /// The disconnected simulator uses bundled photos without contacting a server.
+    func socialPreviewPhoto(_ asset: String) -> URL? {
+        guard let image = UIImage(named: asset) else { return nil }
+        let url = URL.temporaryDirectory.appendingPathComponent(asset)
+        images.setObject(image, forKey: Self.key(url, 1100) as NSString, cost: Self.bytes(of: image))
+        return url
+    }
+#endif
+
     func image(for url: URL, maxPixel: CGFloat) async -> UIImage? {
         let generation = self.generation
         let key = Self.key(url, maxPixel)

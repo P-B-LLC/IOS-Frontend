@@ -2332,8 +2332,38 @@ extension SocialStore {
                 )
             ),
         ]
-        if ProcessInfo.processInfo.environment["REPBASE_SOCIAL_PREVIEW"] == "recipe" {
+        let preview = ProcessInfo.processInfo.environment["REPBASE_SOCIAL_PREVIEW"]
+        switch preview {
+        case "photo":
+            store.feed[0].imageURL = RemoteImageCache.shared.socialPreviewPhoto("TrainingStrength")
+        case "video":
+            let movie = URL.documentsDirectory.appendingPathComponent("preview.mp4")
+            store.feed[0].video = PostVideoMedia(
+                url: movie, thumbnailURL: RemoteImageCache.shared.socialPreviewPhoto("TrainingCombat"),
+                status: "approved", processingState: "ready", width: 64, height: 48, durationMilliseconds: 3000
+            )
+            store.feed[0].kind = .media
+            store.feed[0].workout = nil
+            store.feed[0].caption = "A few rounds before work."
+        case "recipe-photo", "recipe-open":
+            store.feed[1].imageURL = RemoteImageCache.shared.socialPreviewPhoto("SunriseFoodPhoto")
+            store.feed[1].caption = "My go-to lunch after a lift."
+            store.feed[1].meal = PostMealSnapshot(
+                name: "Lemon chicken bowl", date: lunch.date, totalCalories: 540,
+                totalProteinGrams: 46, totalCarbohydrateGrams: 53, totalFatGrams: 16,
+                entries: [
+                    PostFoodLine(id: 1, name: "Grilled chicken", servings: 1, totalCalories: 220),
+                    PostFoodLine(id: 2, name: "rice", servings: 1, totalCalories: 200),
+                    PostFoodLine(id: 3, name: "cucumber", servings: 1, totalCalories: 20),
+                    PostFoodLine(id: 4, name: "lemon dressing", servings: 1, totalCalories: 100)
+                ],
+                cookingInstructions: "Slice the chicken over warm rice. Add chopped cucumber and finish with lemon dressing."
+            )
             store.feed.swapAt(0, 1)
+        case "recipe":
+            store.feed.swapAt(0, 1)
+        default:
+            break
         }
         store.forYou = store.feed
         store.comments = [

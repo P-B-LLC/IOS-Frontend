@@ -76,9 +76,13 @@ capture() {
 prepare "$device"
 # Disconnected social fixtures use the same installed build and dedicated
 # simulator. Keep test data isolated from authenticated accounts.
+data="$(xcrun simctl get_app_container "$device" com.pbllc.rytivo data)"
+mkdir -p "$data/Documents"
+# Three-second H.264 test pattern from the backend's video parser fixtures.
+cp "$repo/Scripts/Fixtures/three_seconds.mp4" "$data/Documents/preview.mp4"
 for appearance in light dark; do
     xcrun simctl ui "$device" appearance "$appearance"
-    for social in feed recipe comments messages; do
+    for social in feed recipe photo video recipe-photo recipe-open comments messages; do
         SIMCTL_CHILD_REPBASE_SOCIAL_PREVIEW="$social" \
             SIMCTL_CHILD_REPBASE_APPEARANCE="$appearance" \
             xcrun simctl launch --terminate-running-process "$device" com.pbllc.rytivo -social.newFeed YES -AppleLanguages '(en)'

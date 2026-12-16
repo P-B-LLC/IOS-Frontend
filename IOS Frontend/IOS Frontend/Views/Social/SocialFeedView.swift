@@ -189,6 +189,10 @@ struct SocialFeedView: View {
             if ProcessInfo.processInfo.environment["REPBASE_COMPOSER_CROP"] != nil {
                 isComposing = true
             }
+            if ProcessInfo.processInfo.environment["REPBASE_SOCIAL_PREVIEW"] == "recipe-open" {
+                reading = CommentedPost(id: 5)
+                return
+            }
             if let seeded = ProcessInfo.processInfo.environment["REPBASE_SOCIAL_SEARCH"] {
                 initialSearchText = seeded
                 isSearching = true
