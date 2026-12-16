@@ -72,6 +72,15 @@ nonisolated enum SocialFeedExperience {
 
     static func isEnabled(_ defaults: UserDefaults = .standard, now: Date = Date()) -> Bool {
         if let override = defaults.object(forKey: enabledKey) as? Bool { return override }
+        // simctl and Xcode can deliver -social.newFeed YES as an argument
+        // string. An unrecognized value must still defer to the server.
+        if let argument = defaults.string(forKey: enabledKey) {
+            switch argument.lowercased() {
+            case "yes", "true", "1": return true
+            case "no", "false", "0": return false
+            default: break
+            }
+        }
         return server(defaults, now: now).newFeed
     }
 

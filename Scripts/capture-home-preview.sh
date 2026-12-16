@@ -74,7 +74,39 @@ capture() {
     xcrun simctl io "$device" screenshot "$output/$name.png"
 }
 prepare "$device"
+# Disconnected social fixtures use the same installed build and dedicated
+# simulator. Keep test data isolated from authenticated accounts.
+data="$(xcrun simctl get_app_container "$device" com.pbllc.rytivo data)"
+mkdir -p "$data/Documents"
+# Three-second H.264 test pattern from the backend's video parser fixtures.
+cp "$repo/Scripts/Fixtures/three_seconds.mp4" "$data/Documents/preview.mp4"
+# Populate only the throwaway simulator library for the embedded Photos picker.
+assets="$repo/IOS Frontend/IOS Frontend/Assets.xcassets"
+xcrun simctl addmedia "$device" "$assets/TrainingCardio.imageset/photo.png" \
+    "$assets/TrainingStrength.imageset/photo.png" "$repo/Scripts/Fixtures/three_seconds.mp4"
 for appearance in light dark; do
+    xcrun simctl ui "$device" appearance "$appearance"
+    for social in feed recipe photo video recipe-photo recipe-open comments messages compose compose-photo compose-video; do
+        SIMCTL_CHILD_REPBASE_SOCIAL_PREVIEW="$social" \
+            SIMCTL_CHILD_REPBASE_APPEARANCE="$appearance" \
+            xcrun simctl launch --terminate-running-process "$device" com.pbllc.rytivo -social.newFeed YES -AppleLanguages '(en)'
+        # Allow a cold launch to draw the sheet on a busy simulator.
+        case "$social" in
+            compose*) sleep 10 ;;
+            *) sleep 5 ;;
+        esac
+        shot="$output/social-$social-$appearance.png"
+        xcrun simctl io "$device" screenshot "$shot"
+        # Retry a capture of the blank launch screen on a cold simulator.
+        case "$social" in
+            compose*)
+                if [ "$(wc -c < "$shot")" -lt 100000 ]; then
+                    sleep 8
+                    xcrun simctl io "$device" screenshot "$shot"
+                fi
+                ;;
+        esac
+    done
     capture "home-$appearance" "$appearance" populated
     capture "food-$appearance" "$appearance" populated home.food
     capture "movement-$appearance" "$appearance" populated home.steps

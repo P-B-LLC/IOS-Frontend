@@ -314,6 +314,12 @@ struct PhotoCropperView: View {
         guard !crop.isNull, crop.width >= 1, crop.height >= 1,
               let cut = source.cropping(to: crop) else { return nil }
 
+        return Self.encodedJPEG(cut, longestEdge: longestEdge)
+    }
+
+    /// Both the default crop and Reframe use a fresh, bounded JPEG with
+    /// the same quality and without the camera file's metadata.
+    nonisolated static func encodedJPEG(_ cut: CGImage, longestEdge: CGFloat) -> Data? {
         // Bounded on the way out, keeping the shape that was framed.
         let cutSize = CGSize(width: CGFloat(cut.width), height: CGFloat(cut.height))
         let shrink = min(1, longestEdge / max(cutSize.width, cutSize.height))
@@ -338,7 +344,7 @@ struct PhotoCropperView: View {
     /// at that size would quietly throw away half the resolution before the
     /// crop ever happened. Afterwards `size` and pixels are the same thing,
     /// which is what the crop arithmetic assumes.
-    private static func uprightCopy(of image: UIImage) -> UIImage {
+    nonisolated static func uprightCopy(of image: UIImage) -> UIImage {
         guard image.imageOrientation != .up || image.scale != 1 else { return image }
 
         let pixels = CGSize(

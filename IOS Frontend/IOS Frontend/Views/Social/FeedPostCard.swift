@@ -35,16 +35,8 @@ private struct FeedPlayerSurface: UIViewRepresentable {
     }
 }
 
-/// One post, in the four shapes the approved design gives it:
-///
-/// - a gym moment: the clip or photo, and the words over it;
-/// - a workout or a recipe: the same, with what was done underneath and one
-///   clear button to keep it;
-/// - a take: any of those, saying whose post it answers.
-///
-/// The media is the card. What can be tried sits under it as its own row, so
-/// saving is one tap from the feed and never needs the details opened first;
-/// tapping the row's text opens them.
+/// One active clip per feed. Only the media handles tap gestures, leaving
+/// buttons, profile links and the attachment independent of playback.
 struct FeedPostCard: View {
     let post: FeedPost
     let timeOfDay: HomeTimeOfDay
@@ -55,6 +47,9 @@ struct FeedPostCard: View {
     var openAttachment: () -> Void
     /// Raises the takes of this post.
     var openTakes: () -> Void
+    var coverChanged: (Bool) -> Void
+    @State private var heartPulse = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     @Environment(SocialStore.self) private var store
     @Environment(FeedPlaybackCoordinator.self) private var playback
@@ -70,8 +65,12 @@ struct FeedPostCard: View {
     private var isActive: Bool { playback.activePostID == shown.id }
     private var hasMedia: Bool { clip != nil || posterURL != nil }
 
+    private var hasAttachment: Bool { shown.workout != nil || shown.meal != nil }
+    private var canTry: Bool { hasAttachment && post.repostOf == nil && !post.viewerIsAuthor && post.isPublished }
+    private var hasTakes: Bool { post.takeCount > 0 || post.viewerCanTake }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 0) {
             if post.repostOf != nil {
                 Label("\(post.author.displayName) reposted", systemImage: "arrow.2.squarepath")
                     .font(.community(.caption, weight: .semibold))
@@ -85,20 +84,22 @@ struct FeedPostCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             media
-            if shown.workout != nil || shown.meal != nil {
-                attachmentRow
-                // On the post itself. A repost passes somebody's post on;
-                // the statement belongs on the original's own card.
-                if post.repostOf == nil && !post.viewerIsAuthor && post.isPublished {
-                    triedRow
-                }
+            if hasAttachment {
+                SaveAttachmentButton(post: post, timeOfDay: timeOfDay, coverChanged: coverChanged)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
             }
-            if post.takeCount > 0 || post.viewerCanTake {
-                takesRow
+            if hasTakes || canTry {
+                HStack(spacing: 8) {
+                    if canTry { triedRow }
+                    if hasTakes { takesRow }
+                }
+                .padding(.horizontal, 10)
             }
         }
-        .padding(.horizontal, RepbaseDesign.pageInset)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 8)
+        .padding(.bottom, 12)
+        .onChange(of: reportingPost != nil) { _, value in coverChanged(value) }
         .sheet(item: $reportingPost) { target in
             PostReportSheet(post: target, timeOfDay: timeOfDay)
         }
@@ -108,40 +109,94 @@ struct FeedPostCard: View {
 
     private var media: some View {
         ZStack {
-            backdrop
-            // Dark at both ends so white text holds on any picture, and
-            // clear through the middle where the picture is the point.
-            LinearGradient(
-                stops: [
-                    .init(color: .black.opacity(0.35), location: 0),
-                    .init(color: .clear, location: 0.22),
-                    .init(color: .clear, location: 0.5),
-                    .init(color: .black.opacity(0.72), location: 1),
-                ],
-                startPoint: .top, endPoint: .bottom
-            )
-            .allowsHitTesting(false)
+            ZStack {
+                backdrop
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.38), location: 0),
+                        .init(color: .clear, location: 0.28),
+                        .init(color: .black.opacity(0.12), location: 0.46),
+                        .init(color: .black.opacity(0.9), location: 1)
+                    ], startPoint: .top, endPoint: .bottom
+                )
+                playbackIndicator
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { likeOnce() }
+            .onTapGesture { tapMedia() }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(mediaAction)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { tapMedia() }
             VStack(spacing: 0) {
                 topRow
-                Spacer(minLength: 12)
-                HStack(alignment: .bottom, spacing: 12) {
-                    words
-                    Spacer(minLength: 0)
+                Spacer(minLength: 8)
+                HStack(alignment: .bottom, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if !hasMedia, hasAttachment { attachmentHeadline }
+                        words
+                        if hasMedia, hasAttachment { attachmentRow }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     actions
                 }
             }
-            .padding(14)
+            .padding(.leading, 16)
+            .padding(.trailing, 10)
+            .padding(.vertical, 16)
         }
-        // Tall when there is something to look at, and only as tall as its
-        // words when there is not.
-        .aspectRatio(hasMedia ? 3.0 / 4.0 : nil, contentMode: .fit)
-        .frame(maxWidth: .infinity, minHeight: hasMedia ? nil : 220)
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .onTapGesture {
-            if clip != nil { playback.toggle(postID: shown.id) } else { openPost() }
+        .containerRelativeFrame(.vertical) { height, _ in
+            let controls: CGFloat = (hasAttachment ? 54 : 0) + (canTry || hasTakes ? 44 : 0)
+            return max(typeSize.isAccessibilitySize ? 600 : 380, height - controls - 84)
         }
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .accessibilityElement(children: .contain)
+    }
+
+    private var mediaAction: LocalizedStringKey {
+        guard clip != nil else { return "Open post" }
+        if playback.failedPostIDs.contains(shown.id) { return "Retry" }
+        return isActive && !playback.pausedByReader ? "Pause" : "Play video"
+    }
+
+    private func tapMedia() {
+        if clip != nil { playback.toggle(postID: shown.id) } else { openPost() }
+    }
+
+    private func likeOnce() {
+        guard post.isPublished, !store.isLikePending(post) else { return }
+        heartPulse = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(550))
+            heartPulse = false
+        }
+        if !post.viewerHasLiked { Task { await store.toggleLike(post) } }
+    }
+
+    @ViewBuilder
+    private var playbackIndicator: some View {
+        Group {
+            if heartPulse {
+                Image(systemName: "heart.fill")
+                    .font(.system(size: 78, weight: .bold))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.24), radius: 10, y: 3)
+                    .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
+            } else if clip != nil {
+                if playback.failedPostIDs.contains(shown.id) {
+                    Label("Retry", systemImage: "arrow.clockwise")
+                        .padding(12).background(.black.opacity(0.6), in: Capsule())
+                } else if !isActive || playback.pausedByReader {
+                    Image(systemName: "play.fill").font(.title2)
+                        .frame(width: 64, height: 64).background(.black.opacity(0.42), in: Circle())
+                } else if playback.isBuffering {
+                    ProgressView().tint(.white).controlSize(.large)
+                }
+            }
+        }
+        .foregroundStyle(.white)
+        .animation(reduceMotion ? nil : .spring(duration: 0.3), value: heartPulse)
+        .allowsHitTesting(false)
     }
 
     @ViewBuilder
@@ -168,11 +223,9 @@ struct FeedPostCard: View {
         } else if isActive, clip != nil {
             Color.black.overlay { FeedPlayerSurface(player: playback.player) }.clipped()
         } else {
-            // A workout or recipe posted with no picture: the card's own
-            // colour, so it reads as a card and not as a missing image.
-            LinearGradient(
-                colors: [RepbasePalette.espresso, RepbasePalette.charcoal],
-                startPoint: .topLeading, endPoint: .bottomTrailing
+            RytivoPhotoBackground(
+                asset: shown.meal == nil ? TrainingPhoto.asset(for: shown.workout?.plannedActivity) : "SunriseFoodPhoto",
+                radius: 0, emphasizesPhoto: true
             )
         }
     }
@@ -213,19 +266,6 @@ struct FeedPostCard: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(playback.isMuted ? "Unmute" : "Mute")
-                    } else if playback.failedPostIDs.contains(shown.id) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.white)
-                            .frame(width: 44, height: 44)
-                            .accessibilityLabel("This video could not play. Please try again.")
-                    } else {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 44, height: 44)
-                            .background(.black.opacity(0.45), in: Circle())
-                            .accessibilityLabel("Play video")
-                            .accessibilityAddTraits(.isButton)
                     }
                 }
             }
@@ -263,10 +303,15 @@ struct FeedPostCard: View {
             .accessibilityHint("Opens this person's profile")
 
             if !shown.caption.isEmpty {
-                Text(shown.caption)
-                    .font(.community(.subheadline, weight: .semibold))
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
+                Button(action: openPost) {
+                    Text(shown.caption)
+                        .font(.community(.subheadline, weight: .semibold))
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Open post")
             }
             if let recommendation = post.recommendation, !post.viewerIsAuthor {
                 Text(recommendation.label)
@@ -338,6 +383,21 @@ struct FeedPostCard: View {
                     label: String(localized: "Comments", bundle: .app, locale: .app),
                     perform: openComments
                 )
+                action(
+                    symbol: "arrow.2.squarepath", count: post.repostCount,
+                    tint: post.viewerHasReposted ? Color(hex: 0x78E4B0) : .white,
+                    label: post.viewerHasReposted
+                        ? String(localized: "Undo repost", bundle: .app, locale: .app)
+                        : String(localized: "Repost", bundle: .app, locale: .app)
+                ) { Task { await store.toggleRepost(post) } }
+                ShareLink(item: post.socialShareText) {
+                    Image(systemName: "paperplane")
+                        .font(.system(size: 23, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Share")
             }
             if post.viewerIsAuthor || post.offersModeration {
                 PostOptionsMenu(post: post, report: { reportingPost = post }) {
@@ -349,7 +409,8 @@ struct FeedPostCard: View {
                 }
             }
         }
-        .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+        .shadow(color: .black.opacity(0.55), radius: 4, y: 1)
+        .sensoryFeedback(.impact(weight: .light), trigger: post.viewerHasLiked) { _, liked in liked }
     }
 
     private func action(
@@ -358,7 +419,7 @@ struct FeedPostCard: View {
         Button(action: perform) {
             VStack(spacing: 2) {
                 Image(systemName: symbol)
-                    .font(.system(size: 22, weight: .semibold))
+                    .font(.system(size: 25, weight: .semibold))
                     .foregroundStyle(tint)
                 if count > 0 {
                     Text(count, format: .number.notation(.compactName))
@@ -400,39 +461,48 @@ struct FeedPostCard: View {
 
     // MARK: What can be tried
 
-    private var attachmentRow: some View {
-        HStack(spacing: 12) {
-            Button(action: openAttachment) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(shown.workout != nil ? "Workout" : "Recipe")
-                        .font(.community(size: 11, weight: .bold))
-                        .textCase(.uppercase)
-                        .kerning(0.6)
-                        .foregroundStyle(timeOfDay.accent)
-                    Text(shown.workout?.title ?? shown.meal?.name ?? "")
-                        .font(.community(.subheadline, weight: .semibold))
-                        .foregroundStyle(timeOfDay.primaryText)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
+    private var attachmentHeadline: some View {
+        Button(action: openAttachment) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(shown.workout?.title ?? shown.meal?.name ?? "")
+                    .font(.community(.largeTitle, weight: .bold))
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.7)
+                HStack(spacing: 8) {
                     summary
-                        .font(.community(.caption))
-                        .foregroundStyle(timeOfDay.secondaryText)
-                        .lineLimit(1)
+                    Image(systemName: "chevron.right").font(.caption.bold())
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                .font(.community(.subheadline, weight: .semibold))
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(.white.opacity(0.2), in: Capsule())
             }
-            .buttonStyle(.plain)
-            .accessibilityHint(shown.workout != nil ? "Opens the workout" : "Opens the recipe")
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(.white)
+        }
+        .buttonStyle(.plain)
+    }
 
-            SaveAttachmentButton(post: post, timeOfDay: timeOfDay, isWide: false)
+    private var attachmentRow: some View {
+        Button(action: openAttachment) {
+            HStack(spacing: 10) {
+                Image(systemName: shown.workout != nil ? "dumbbell.fill" : "fork.knife")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(shown.workout?.title ?? shown.meal?.name ?? "")
+                        .font(.community(.subheadline, weight: .bold))
+                    summary.font(.community(.caption))
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.bold())
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 54)
+            .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 16))
         }
-        .padding(14)
-        .background(timeOfDay.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(timeOfDay.border, lineWidth: 1)
-        }
+        .buttonStyle(.plain)
+        .accessibilityHint(shown.workout != nil ? "Opens the workout" : "Opens the recipe")
     }
 
     /// "I tried this": the reader's own word, said by this tap and nothing else.
@@ -445,7 +515,7 @@ struct FeedPostCard: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(post.viewerHasTried ? timeOfDay.accent : timeOfDay.canvasSecondaryText)
                 Text(post.viewerHasTried ? "You tried this" : "I tried this")
-                if post.triedCount > 0 {
+                if post.triedCount > 0 && !hasTakes {
                     Text(verbatim: "·")
                     Text("\(post.triedCount) tried this")
                 }
@@ -465,10 +535,14 @@ struct FeedPostCard: View {
     @ViewBuilder
     private var summary: some View {
         if let workout = shown.workout {
-            HStack(spacing: 4) {
-                Text("\(workout.exerciseCount) exercises")
-                Text(verbatim: "·")
-                Text("\(workout.totalSetCount) sets")
+            if workout.exerciseCount == 0, let activity = workout.plannedActivity {
+                Text(activity.title)
+            } else {
+                HStack(spacing: 4) {
+                    Text("\(workout.exerciseCount) exercises")
+                    Text(verbatim: "·")
+                    Text("\(workout.totalSetCount) sets")
+                }
             }
         } else if let meal = shown.meal {
             Text("\(NSDecimalNumber(decimal: meal.totalCalories).intValue) kcal")
@@ -476,67 +550,171 @@ struct FeedPostCard: View {
     }
 }
 
-/// Keeps a post's workout or recipe. On the card and in the sheet, the same
-/// button with the same three states, so what one says the other says.
+/// The same actions on a post, its detail sheet, and search/profile cards.
+/// Scheduling always uses the returned private template, even on a repost.
 struct SaveAttachmentButton: View {
     let post: FeedPost
     let timeOfDay: HomeTimeOfDay
-    /// Full width in the sheet; hugging its label on a card.
-    let isWide: Bool
+    var coverChanged: (Bool) -> Void = { _ in }
 
     @Environment(SocialStore.self) private var store
-    /// A recipe is saved into a cookbook the reader picks, as in the old feed.
+    @Environment(SocialProfileStore.self) private var profile
+    @Environment(WorkoutStore.self) private var workouts
+    @Environment(FoodTrackingStore.self) private var food
+    @Environment(AuthenticationStore.self) private var authentication
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var choosingCookbook = false
+    @State private var viewingLibrary = false
+    @State private var selectedDay: Date?
 
+    private var id: Int { post.attachmentID }
     private var isWorkout: Bool { post.displayed.workout != nil }
-    private var isSaving: Bool {
-        isWorkout ? store.isSavingWorkout(from: post.id) : store.isSavingMeal(from: post.id)
+    private var saving: Bool {
+        isWorkout ? store.isSavingWorkout(from: id) : store.isSavingMeal(from: id)
     }
-    private var canSave: Bool { isWorkout ? post.offersWorkoutToSave : post.offersMealToSave }
 
     var body: some View {
-        if canSave || post.viewerHasSaved {
-            Button {
-                if isWorkout {
-                    Task { await store.saveWorkout(from: post) }
-                } else {
-                    choosingCookbook = true
+        if post.offersWorkoutToSave(viewerID: profile.viewerID) || post.offersMealToSave(viewerID: profile.viewerID) {
+            VStack(alignment: .leading, spacing: 6) {
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                layout {
+                    saveButton
+                    if isWorkout { dayButtons }
                 }
-            } label: {
-                HStack(spacing: 6) {
-                    if isSaving {
-                        ProgressView().tint(timeOfDay.onPrimaryAction)
-                    } else {
-                        Image(systemName: post.viewerHasSaved ? "checkmark" : "bookmark")
-                            .font(.system(size: 13, weight: .semibold))
-                    }
-                    Text(post.viewerHasSaved ? "Saved" : isWorkout ? "Save workout" : "Save recipe")
-                        .font(.community(.footnote, weight: .semibold))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(post.viewerHasSaved ? timeOfDay.primaryText : timeOfDay.onPrimaryAction)
-                .padding(.horizontal, 16)
-                .frame(maxWidth: isWide ? .infinity : nil, minHeight: 44)
-                .background(
-                    post.viewerHasSaved ? timeOfDay.surfaceRaised : timeOfDay.primaryActionSurface,
-                    in: Capsule()
-                )
-                .overlay {
-                    if post.viewerHasSaved {
-                        Capsule().strokeBorder(timeOfDay.border, lineWidth: 1)
-                    }
+                .disabled(saving)
+                if let message = store.saveErrors[id] {
+                    Text(message)
+                        .font(.community(.footnote))
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if let day = selectedDay, !Calendar.current.isDateInToday(day), scheduled(day),
+                          let name = post.displayed.workout?.title {
+                    Text("\(name) added to \(day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day().locale(.app))).")
+                        .font(.community(.footnote))
+                        .foregroundStyle(timeOfDay.canvasSecondaryText)
                 }
             }
-            .buttonStyle(.plain)
-            // Saved is a state, not an action: saving twice makes nothing.
-            .disabled(isSaving || post.viewerHasSaved)
+            .onChange(of: choosingCookbook || viewingLibrary) { _, covered in coverChanged(covered) }
             .sheet(isPresented: $choosingCookbook) {
                 NavigationStack {
-                    CookbookPickerView(failureMessage: { store.errorMessage }) { book in
-                        await store.saveMeal(from: post, cookbookID: book.id)
-                    }
+                    recipePicker
+                }
+            }
+            .sheet(isPresented: $viewingLibrary, onDismiss: {
+                Task { await store.refreshAttachment(id) }
+            }) {
+                NavigationStack {
+                    if isWorkout { SavedWorkoutsView() } else { SavedMealsView(referenceDate: Date()) }
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var recipePicker: some View {
+        if food.isLoading {
+            ProgressView("Loading…")
+        } else if !food.isConnected {
+            VStack(spacing: 16) {
+                Text(food.errorMessage ?? SaveFailure.notConnected)
+                    .multilineTextAlignment(.center)
+                Button("Retry") {
+                    Task {
+                        guard let token = authentication.token, !food.isLoading, !food.isConnected else { return }
+                        await food.connect(configuration: authentication.configuration, token: token)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                Button("Cancel") { choosingCookbook = false }
+            }
+            .padding()
+        } else {
+            CookbookPickerView(failureMessage: { store.saveErrors[id] }) { book in
+                await store.saveMeal(from: post, viewerID: profile.viewerID, cookbookID: book.id)
+            }
+        }
+    }
+
+    private var saveButton: some View {
+        let saved = post.viewerHasSaved && (store.saveErrors[id] == nil || (isWorkout && selectedDay != nil))
+        let title: LocalizedStringKey = saved ? "Saved" : isWorkout ? "Save workout" : "Save recipe"
+        return Button {
+            if saved {
+                viewingLibrary = true
+            } else if isWorkout {
+                selectedDay = nil
+                Task { await store.saveWorkout(from: post, viewerID: profile.viewerID) }
+            } else {
+                choosingCookbook = true
+            }
+        } label: {
+            HStack(spacing: 6) {
+                if saving && selectedDay == nil {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: saved ? "bookmark.fill" : "bookmark")
+                }
+                Text(title)
+            }
+            .font(.community(.footnote, weight: .bold))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .foregroundStyle(timeOfDay.primaryText)
+            .background(timeOfDay.surfaceRaised, in: Capsule())
+            .overlay { Capsule().strokeBorder(timeOfDay.border, lineWidth: 1) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("social.save.\(id)")
+    }
+
+    private func scheduled(_ day: Date) -> Bool {
+        guard let copy = store.savedWorkoutIDs[id] else { return false }
+        return workouts.isScheduled(templateID: copy, on: day)
+    }
+
+    private func add(_ day: Date) {
+        selectedDay = day
+        Task { await store.saveWorkout(from: post, viewerID: profile.viewerID, on: day) }
+    }
+
+    private var dayButtons: some View {
+        let added = scheduled(Date())
+        return HStack(spacing: 0) {
+            Button { add(Date()) } label: {
+                HStack(spacing: 5) {
+                    if saving && selectedDay != nil {
+                        ProgressView().tint(timeOfDay.onPrimaryAction).controlSize(.small)
+                    } else {
+                        Image(systemName: added ? "checkmark" : "calendar.badge.plus")
+                    }
+                    Text(added ? "Added today" : "Add to today")
+                }
+                .padding(.leading, 10)
+                .padding(.trailing, 5)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .contentShape(Rectangle())
+            }
+            .disabled(added)
+            .accessibilityIdentifier("social.addToday.\(id)")
+            Rectangle().fill(timeOfDay.onPrimaryAction.opacity(0.35)).frame(width: 1, height: 20)
+            Menu {
+                ForEach(1...WorkoutPlanningWindow.daysAhead, id: \.self) { offset in
+                    let day = WorkoutPlanningWindow.day(offset, from: Date(), calendar: .current)
+                    Button { add(day) } label: {
+                        Text(day, format: .dateTime.weekday(.wide).month(.abbreviated).day().locale(.app))
+                        if scheduled(day) { Image(systemName: "checkmark") }
+                    }
+                    .disabled(scheduled(day))
+                }
+            } label: {
+                Image(systemName: "chevron.down").frame(width: 44, height: 46).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Add to a day")
+        }
+        .font(.community(.footnote, weight: .bold))
+        .foregroundStyle(timeOfDay.onPrimaryAction)
+        .background(timeOfDay.primaryActionSurface, in: Capsule())
+        .buttonStyle(.plain)
     }
 }

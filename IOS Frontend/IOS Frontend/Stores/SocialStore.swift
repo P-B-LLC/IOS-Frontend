@@ -22,6 +22,9 @@ nonisolated enum PostingStep: Equatable, Sendable {
 @Observable
 final class SocialStore {
     private var repository: SocialAPIRepository?
+    var chatRepository: SocialAPIRepository? { repository }
+    var chatSession: UUID { connectionGeneration }
+    func isBlockedForChat(_ id: Int) -> Bool { locallyBlockedAuthorIDs.contains(id) }
     private var connectionGeneration = UUID()
     private let likes = SocialLikeCoordinator()
     private var publications = SocialPublicationCoordinator<FeedPost>()
@@ -256,6 +259,10 @@ final class SocialStore {
         isLoadingDiscover = false
         savingMealFor = []
         savingWorkoutFor = []
+        savedWorkoutIDs = [:]
+        saveErrors = [:]
+        commentErrors = [:]
+        commentReads = [:]
         // What For You knows is about whoever was signed in: their page,
         // what they dismissed, what they have looked at, who is suggested to
         // them. None of it may reach the next account, the unsent viewings
@@ -810,10 +817,15 @@ final class SocialStore {
     }
 
     private func applyLike(_ saved: SocialLikeCoordinator.Confirmation, originalID: Int) {
+        updateOriginal(originalID) {
+            $0.viewerHasLiked = saved.liked
+            $0.likeCount = max(0, saved.count)
+        }
+    }
+
+    private func updateOriginal(_ originalID: Int, change: (inout FeedPost) -> Void) {
         func update(_ post: inout FeedPost) {
-            guard post.id == originalID || post.repostOf?.id == originalID else { return }
-            post.viewerHasLiked = saved.liked
-            post.likeCount = max(0, saved.count)
+            if post.attachmentID == originalID { change(&post) }
         }
         for index in feed.indices { update(&feed[index]) }
         for index in forYou.indices { update(&forYou[index]) }
@@ -827,7 +839,12 @@ final class SocialStore {
             for index in posts.indices { update(&posts[index]) }
             authorPosts[author] = posts
         }
-        publications.mutate(where: { $0.id == originalID || $0.repostOf?.id == originalID }, update)
+        for source in Array(takesByPost.keys) {
+            guard var posts = takesByPost[source] else { continue }
+            for index in posts.indices { update(&posts[index]) }
+            takesByPost[source] = posts
+        }
+        publications.mutate(where: { $0.attachmentID == originalID }, change)
     }
 
     /// Passes a post on, or takes it back.
@@ -843,23 +860,11 @@ final class SocialStore {
         do {
             let saved = try await repository.setReposted(wanted, postID: post.id)
             guard connectionGeneration == generation else { return }
-            // The answer is the original, which on a repost card is a
-            // different post than the one tapped.
-            replace(saved)
-            if post.repostOf != nil {
-                if wanted {
-                    apply(to: post.id) { $0.viewerHasReposted = true }
-                } else {
-                    // Undone from the reader's own repost card, so that card
-                    // is the copy being withdrawn and goes now. Undone from
-                    // the original's card instead, a repost card elsewhere in
-                    // the feed is left for the next refresh: finding it would
-                    // mean knowing which of these posts the reader wrote, and
-                    // the feed does not carry that.
-                    if post.viewerIsAuthor { removePost(id: post.id) }
-                    else { apply(to: post.id) { $0.viewerHasReposted = false } }
-                }
+            updateOriginal(saved.id) {
+                $0.viewerHasReposted = saved.viewerHasReposted
+                $0.repostCount = saved.repostCount
             }
+            if !wanted && post.repostOf != nil && post.viewerIsAuthor { removePost(id: post.id) }
         } catch {
             guard connectionGeneration == generation else { return }
             showFailure(error)
@@ -1453,8 +1458,10 @@ final class SocialStore {
     /// Says what changed and lets whoever owns the list go and read it,
     /// rather than reaching across into another store. Same shape as
     /// CycleStore.onCalendarChanged.
-    var onSavedWorkoutsChanged: (@MainActor () async -> Void)?
-    var onSavedMealsChanged: (@MainActor () async -> Void)?
+    var onSavedWorkoutsChanged: (@MainActor (Int, Date?) async -> String?)?
+    var onSavedMealsChanged: (@MainActor (Int?) async -> Void)?
+    private(set) var savedWorkoutIDs: [Int: Int] = [:]
+    private(set) var saveErrors: [Int: String] = [:]
     /// What to say after reporting or blocking. Cleared on a tap, like the
     /// save notices beside it.
     var lastModerationMessage: String?
@@ -1477,27 +1484,29 @@ final class SocialStore {
     /// Not optimistic and not silent, for the same reason as the workout: the
     /// name it lands under is not always the one on the post, and only the
     /// server knows which.
-    func saveMeal(from post: FeedPost, cookbookID: Int) async -> Bool {
-        guard let repository, !savingMealFor.contains(post.id) else { return false }
+    func saveMeal(from post: FeedPost, viewerID: Int?, cookbookID: Int) async -> Bool {
+        guard post.offersMealToSave(viewerID: viewerID), let repository, !savingMealFor.contains(post.attachmentID) else { return false }
         let generation = connectionGeneration
-        savingMealFor.insert(post.id)
+        saveErrors[post.attachmentID] = nil
+        savingMealFor.insert(post.attachmentID)
         defer {
             if connectionGeneration == generation {
-                savingMealFor.remove(post.id)
+                savingMealFor.remove(post.attachmentID)
             }
         }
 
         do {
-            let outcome = try await repository.saveMeal(fromPost: post.id, cookbookID: cookbookID)
+            let outcome = try await repository.saveMeal(fromPost: post.attachmentID, cookbookID: cookbookID)
             guard connectionGeneration == generation else { return false }
+            updateOriginal(post.attachmentID) { $0.viewerHasSaved = true }
+            await onSavedMealsChanged?(outcome.wasAlreadySaved ? nil : cookbookID)
+            guard generation == connectionGeneration else { return false }
             lastSavedWorkout = nil
             lastSavedMeal = outcome
-            apply(to: post.id) { $0.viewerHasSaved = true }
-            await onSavedMealsChanged?()
             return true
         } catch {
             guard connectionGeneration == generation else { return false }
-            showFailure(error)
+            saveErrors[post.attachmentID] = error.userFacingMessage
             return false
         }
     }
@@ -1517,16 +1526,17 @@ final class SocialStore {
     }
 
     func saveCookbook(from post: FeedPost) async -> Bool {
-        guard let repository, !savingMealFor.contains(post.id) else { return false }
+        guard let repository, !savingMealFor.contains(post.attachmentID) else { return false }
         let generation = connectionGeneration
-        savingMealFor.insert(post.id)
-        defer { if connectionGeneration == generation { savingMealFor.remove(post.id) } }
+        saveErrors[post.attachmentID] = nil
+        savingMealFor.insert(post.attachmentID)
+        defer { if connectionGeneration == generation { savingMealFor.remove(post.attachmentID) } }
         do {
-            _ = try await repository.saveCookbook(postID: post.id)
+            _ = try await repository.saveCookbook(postID: post.attachmentID)
             guard generation == connectionGeneration else { return false }
-            apply(to: post.id) { $0.viewerHasSaved = true }
-            await onSavedMealsChanged?()
-            return true
+            updateOriginal(post.attachmentID) { $0.viewerHasSaved = true }
+            await onSavedMealsChanged?(nil)
+            return generation == connectionGeneration
         } catch {
             guard generation == connectionGeneration else { return false }
             showFailure(error)
@@ -1646,34 +1656,46 @@ final class SocialStore {
         }
     }
 
-    /// Copies a posted workout into the reader's own workouts.
-    ///
-    /// Not optimistic and not silent: the name it lands under is not always
-    /// the one on the post, so there is something to say afterwards that only
-    /// the server knows.
-    func saveWorkout(from post: FeedPost) async {
-        guard let repository, !savingWorkoutFor.contains(post.id) else { return }
+    /// A saved copy may have been deleted from the library sheet. Check
+    /// only this post rather than reloading and re-ranking the whole feed.
+    func refreshAttachment(_ id: Int) async {
+        guard let repository else { return }
         let generation = connectionGeneration
-        savingWorkoutFor.insert(post.id)
-        defer {
-            if connectionGeneration == generation {
-                savingWorkoutFor.remove(post.id)
-            }
-        }
+        guard let fresh = try? await repository.post(withID: id),
+              generation == connectionGeneration, fresh.id == id,
+              !savingWorkoutFor.contains(id), !savingMealFor.contains(id) else { return }
+        updateOriginal(id) { $0.viewerHasSaved = fresh.viewerHasSaved }
+        if !fresh.viewerHasSaved { savedWorkoutIDs[id] = nil }
+    }
 
+    /// The documented 200 replay is also the way to recover the template ID
+    /// after relaunch. No lookup by title, author ID, or source session ID.
+    func saveWorkout(from post: FeedPost, viewerID: Int?, on date: Date? = nil) async {
+        let id = post.attachmentID
+        guard post.offersWorkoutToSave(viewerID: viewerID), !savingWorkoutFor.contains(id) else { return }
+        guard let repository, let onSavedWorkoutsChanged else {
+            saveErrors[id] = SaveFailure.notConnected
+            return
+        }
+        let generation = connectionGeneration
+        savingWorkoutFor.insert(id)
+        saveErrors[id] = nil
+        defer { if connectionGeneration == generation { savingWorkoutFor.remove(id) } }
         do {
-            let outcome = try await repository.saveWorkout(fromPost: post.id)
+            let outcome = try await repository.saveWorkout(fromPost: id)
             guard connectionGeneration == generation else { return }
-            lastSavedMeal = nil
-            lastSavedWorkout = outcome
-            // The card says Saved without waiting for the feed to be read
-            // again. The server already knows; this is the same answer,
-            // applied where it is being looked at.
-            apply(to: post.id) { $0.viewerHasSaved = true }
-            await onSavedWorkoutsChanged?()
+            savedWorkoutIDs[id] = outcome.workoutID
+            updateOriginal(id) { $0.viewerHasSaved = true }
+            let failure = await onSavedWorkoutsChanged(outcome.workoutID, date)
+            guard connectionGeneration == generation else { return }
+            saveErrors[id] = failure
+            if failure == nil && date == nil {
+                lastSavedMeal = nil
+                lastSavedWorkout = outcome
+            }
         } catch {
             guard connectionGeneration == generation else { return }
-            showFailure(error)
+            saveErrors[id] = error.userFacingMessage
         }
     }
 
@@ -1685,6 +1707,8 @@ final class SocialStore {
     private var locallyBlockedAuthorIDs: Set<Int> = []
     private(set) var loadingCommentsFor: Set<Int> = []
     private(set) var isSendingComment = false
+    private(set) var commentErrors: [Int: String] = [:]
+    private var commentReads: [Int: UUID] = [:]
 
     func comments(for postID: Int) -> [PostComment] {
         (comments[postID] ?? []).filter { !locallyBlockedAuthorIDs.contains($0.author.id) }.map { comment in
@@ -1701,46 +1725,48 @@ final class SocialStore {
     func loadComments(for postID: Int) async {
         guard let repository else { return }
         let generation = connectionGeneration
+        let read = UUID()
+        commentReads[postID] = read
+        commentErrors[postID] = nil
         loadingCommentsFor.insert(postID)
         defer {
-            if connectionGeneration == generation {
+            if connectionGeneration == generation, commentReads[postID] == read {
                 loadingCommentsFor.remove(postID)
+                commentReads[postID] = nil
             }
         }
-
         do {
             let loaded = try await repository.comments(forPost: postID)
-            guard connectionGeneration == generation else { return }
+            guard connectionGeneration == generation, commentReads[postID] == read else { return }
             comments[postID] = loaded
-            // The badge on the card and the list on the page must agree.
             apply(to: postID) { $0.commentCount = loaded.reduce(0) { $0 + $1.totalCount } }
         } catch {
-            guard connectionGeneration == generation else { return }
-            showFailure(error)
+            guard connectionGeneration == generation, commentReads[postID] == read else { return }
+            commentErrors[postID] = error.userFacingMessage
         }
     }
 
-    /// Adds a comment and reads the thread back.
-    ///
-    /// Read back rather than spliced in: where a reply belongs depends on what
-    /// else has been said, and the count on the card has to match.
-    func addComment(_ draft: CommentDraft, toPost postID: Int) async {
-        guard let repository, !isSendingComment, draft.isSendable else { return }
+    /// A successful send must not restore the draft if the subsequent
+    /// thread read fails, or if some other action had an unrelated error.
+    func addComment(_ draft: CommentDraft, toPost postID: Int) async -> Bool {
+        guard let repository, !isSendingComment, draft.isSendable else { return false }
         let generation = connectionGeneration
         isSendingComment = true
+        commentErrors[postID] = nil
         defer { if connectionGeneration == generation { isSendingComment = false } }
-
         do {
             try await repository.addComment(
                 draft.body.trimmingCharacters(in: .whitespacesAndNewlines),
                 toPost: postID,
                 replyingTo: draft.replyingTo?.id
             )
-            guard connectionGeneration == generation else { return }
+            guard connectionGeneration == generation else { return false }
             await loadComments(for: postID)
+            return connectionGeneration == generation
         } catch {
-            guard connectionGeneration == generation else { return }
-            showFailure(error)
+            guard connectionGeneration == generation else { return false }
+            commentErrors[postID] = error.userFacingMessage
+            return false
         }
     }
 
@@ -1753,7 +1779,7 @@ final class SocialStore {
             await loadComments(for: comment.postID)
         } catch {
             guard connectionGeneration == generation else { return }
-            showFailure(error)
+            commentErrors[comment.postID] = error.userFacingMessage
         }
     }
 
@@ -2306,6 +2332,40 @@ extension SocialStore {
                 )
             ),
         ]
+        let preview = ProcessInfo.processInfo.environment["REPBASE_SOCIAL_PREVIEW"]
+        switch preview {
+        case "photo":
+            store.feed[0].imageURL = RemoteImageCache.shared.socialPreviewPhoto("TrainingStrength")
+        case "video":
+            let movie = URL.documentsDirectory.appendingPathComponent("preview.mp4")
+            store.feed[0].video = PostVideoMedia(
+                url: movie, thumbnailURL: RemoteImageCache.shared.socialPreviewPhoto("TrainingCombat"),
+                status: "approved", processingState: "ready", width: 64, height: 48, durationMilliseconds: 3000
+            )
+            store.feed[0].kind = .media
+            store.feed[0].workout = nil
+            store.feed[0].caption = "A few rounds before work."
+        case "recipe-photo", "recipe-open":
+            store.feed[1].imageURL = RemoteImageCache.shared.socialPreviewPhoto("SunriseFoodPhoto")
+            store.feed[1].caption = "My go-to lunch after a lift."
+            store.feed[1].meal = PostMealSnapshot(
+                name: "Lemon chicken bowl", date: lunch.date, totalCalories: 540,
+                totalProteinGrams: 46, totalCarbohydrateGrams: 53, totalFatGrams: 16,
+                entries: [
+                    PostFoodLine(id: 1, name: "Grilled chicken", servings: 1, totalCalories: 220),
+                    PostFoodLine(id: 2, name: "rice", servings: 1, totalCalories: 200),
+                    PostFoodLine(id: 3, name: "cucumber", servings: 1, totalCalories: 20),
+                    PostFoodLine(id: 4, name: "lemon dressing", servings: 1, totalCalories: 100)
+                ],
+                cookingInstructions: "Slice the chicken over warm rice. Add chopped cucumber and finish with lemon dressing."
+            )
+            store.feed.swapAt(0, 1)
+        case "recipe":
+            store.feed.swapAt(0, 1)
+        default:
+            break
+        }
+        store.forYou = store.feed
         store.comments = [
             1: [
                 PostComment(

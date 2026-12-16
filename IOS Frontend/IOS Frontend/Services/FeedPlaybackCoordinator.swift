@@ -47,7 +47,7 @@ final class FeedPlaybackCoordinator {
     @ObservationIgnored private var clips: [Clip] = []
     @ObservationIgnored private var visibility: [Int: Double] = [:]
     @ObservationIgnored private var startedByReader: Int?
-    @ObservationIgnored private var pausedByReader = false
+    private(set) var pausedByReader = false
     @ObservationIgnored private var isScrollingRapidly = false
     @ObservationIgnored private var isFeedActive = true
     @ObservationIgnored private var settings = FeedPlaybackSettings()
@@ -110,7 +110,14 @@ final class FeedPlaybackCoordinator {
     func setFeedActive(_ active: Bool) {
         guard active != isFeedActive else { return }
         isFeedActive = active
+        if !active {
+            player.pause()
+            prepared = nil
+            return
+        }
+        let previous = activePostID
         replan()
+        if let previous, activePostID == previous, !pausedByReader { player.play() }
     }
 
     /// Where the feed has scrolled to. Speed is worked out here, so the feed
@@ -162,8 +169,9 @@ final class FeedPlaybackCoordinator {
     // MARK: Making the player match the plan
 
     private func replan() {
+        guard isFeedActive else { return }
         let plan = FeedPlaybackPolicy.plan(
-            clips: clips.map { FeedClip(postID: $0.postID, visibleFraction: visibility[$0.postID] ?? 0) },
+            clips: clips.filter { !failedPostIDs.contains($0.postID) }.map { FeedClip(postID: $0.postID, visibleFraction: visibility[$0.postID] ?? 0) },
             current: activePostID,
             startedByReader: startedByReader,
             settings: settings,
@@ -207,6 +215,7 @@ final class FeedPlaybackCoordinator {
         endObserver = nil
         player.pause()
         isBuffering = false
+        pausedByReader = false
         activePostID = postID
 
         guard let postID, let clip = clips.first(where: { $0.postID == postID }) else {
@@ -260,7 +269,7 @@ final class FeedPlaybackCoordinator {
                 // A short clip loops, as feeds do. The measurement counts
                 // the first pass as coverage and the rest as rewatch.
                 await self.player.seek(to: .zero)
-                guard self.activePostID == postID, !self.pausedByReader else { return }
+                guard self.activePostID == postID, self.isFeedActive, !self.pausedByReader else { return }
                 self.player.play()
             }
         }

@@ -1069,6 +1069,21 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/v1/social/impressions/`.
     /// - Remark: Generated from `#/paths//api/v1/social/impressions//post(social_impressions_create)`.
     func socialImpressionsCreate(_ input: Operations.SocialImpressionsCreate.Input) async throws -> Operations.SocialImpressionsCreate.Output
+    /// - Remark: HTTP `GET /api/v1/social/inbox/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/inbox//get(directInbox)`.
+    func directInbox(_ input: Operations.DirectInbox.Input) async throws -> Operations.DirectInbox.Output
+    /// - Remark: HTTP `GET /api/v1/social/inbox/{peer_id}/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/inbox/{peer_id}//get(directHistory)`.
+    func directHistory(_ input: Operations.DirectHistory.Input) async throws -> Operations.DirectHistory.Output
+    /// - Remark: HTTP `POST /api/v1/social/inbox/{peer_id}/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/inbox/{peer_id}//post(directSend)`.
+    func directSend(_ input: Operations.DirectSend.Input) async throws -> Operations.DirectSend.Output
+    /// - Remark: HTTP `POST /api/v1/social/inbox/{peer_id}/read/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/inbox/{peer_id}/read//post(directRead)`.
+    func directRead(_ input: Operations.DirectRead.Input) async throws -> Operations.DirectRead.Output
+    /// - Remark: HTTP `POST /api/v1/social/inbox/messages/{message_id}/report/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/inbox/messages/{message_id}/report//post(directReport)`.
+    func directReport(_ input: Operations.DirectReport.Input) async throws -> Operations.DirectReport.Output
     /// What has happened to you, newest first.
     ///
     /// Read here rather than delivered: nothing in these builds can push, so the
@@ -3789,6 +3804,59 @@ extension APIProtocol {
             body: body
         ))
     }
+    /// - Remark: HTTP `GET /api/v1/social/inbox/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/inbox//get(directInbox)`.
+    public func directInbox(
+        query: Operations.DirectInbox.Input.Query = .init(),
+        headers: Operations.DirectInbox.Input.Headers = .init()
+    ) async throws -> Operations.DirectInbox.Output {
+        try await directInbox(Operations.DirectInbox.Input(
+            query: query,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `GET /api/v1/social/inbox/{peer_id}/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/inbox/{peer_id}//get(directHistory)`.
+    public func directHistory(
+        path: Operations.DirectHistory.Input.Path,
+        query: Operations.DirectHistory.Input.Query = .init(),
+        headers: Operations.DirectHistory.Input.Headers = .init()
+    ) async throws -> Operations.DirectHistory.Output {
+        try await directHistory(Operations.DirectHistory.Input(
+            path: path,
+            query: query,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `POST /api/v1/social/inbox/{peer_id}/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/inbox/{peer_id}//post(directSend)`.
+    public func directSend(
+        path: Operations.DirectSend.Input.Path,
+        headers: Operations.DirectSend.Input.Headers = .init(),
+        body: Operations.DirectSend.Input.Body
+    ) async throws -> Operations.DirectSend.Output {
+        try await directSend(Operations.DirectSend.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `POST /api/v1/social/inbox/{peer_id}/read/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/inbox/{peer_id}/read//post(directRead)`.
+    public func directRead(
+        path: Operations.DirectRead.Input.Path,
+        body: Operations.DirectRead.Input.Body
+    ) async throws -> Operations.DirectRead.Output {
+        try await directRead(Operations.DirectRead.Input(
+            path: path,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `POST /api/v1/social/inbox/messages/{message_id}/report/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/inbox/messages/{message_id}/report//post(directReport)`.
+    public func directReport(path: Operations.DirectReport.Input.Path) async throws -> Operations.DirectReport.Output {
+        try await directReport(Operations.DirectReport.Input(path: path))
+    }
     /// What has happened to you, newest first.
     ///
     /// Read here rather than delivered: nothing in these builds can push, so the
@@ -5646,6 +5714,64 @@ public enum Components {
                 case confirmUsername = "confirm_username"
             }
         }
+        /// - Remark: Generated from `#/components/schemas/ChatLine`.
+        public struct ChatLine: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ChatLine/id`.
+            public var id: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/ChatLine/sender_id`.
+            public var senderId: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/ChatLine/body`.
+            public var body: Swift.String
+            /// - Remark: Generated from `#/components/schemas/ChatLine/created_at`.
+            public var createdAt: Foundation.Date
+            /// Creates a new `ChatLine`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - senderId:
+            ///   - body:
+            ///   - createdAt:
+            public init(
+                id: Swift.Int,
+                senderId: Swift.Int,
+                body: Swift.String,
+                createdAt: Foundation.Date
+            ) {
+                self.id = id
+                self.senderId = senderId
+                self.body = body
+                self.createdAt = createdAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case senderId = "sender_id"
+                case body
+                case createdAt = "created_at"
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ChatPage`.
+        public struct ChatPage: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ChatPage/results`.
+            public var results: [Components.Schemas.ChatLine]
+            /// - Remark: Generated from `#/components/schemas/ChatPage/has_more`.
+            public var hasMore: Swift.Bool
+            /// Creates a new `ChatPage`.
+            ///
+            /// - Parameters:
+            ///   - results:
+            ///   - hasMore:
+            public init(
+                results: [Components.Schemas.ChatLine],
+                hasMore: Swift.Bool
+            ) {
+                self.results = results
+                self.hasMore = hasMore
+            }
+            public enum CodingKeys: String, CodingKey {
+                case results
+                case hasMore = "has_more"
+            }
+        }
         /// How many planned days were cleared.
         ///
         /// - Remark: Generated from `#/components/schemas/ClearScheduleResult`.
@@ -6455,6 +6581,67 @@ public enum Components {
             }
             public enum CodingKeys: String, CodingKey {
                 case resolved
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/DirectInbox`.
+        public struct DirectInbox: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/DirectInbox/results`.
+            public var results: [Components.Schemas.InboxEntry]
+            /// - Remark: Generated from `#/components/schemas/DirectInbox/has_more`.
+            public var hasMore: Swift.Bool
+            /// Creates a new `DirectInbox`.
+            ///
+            /// - Parameters:
+            ///   - results:
+            ///   - hasMore:
+            public init(
+                results: [Components.Schemas.InboxEntry],
+                hasMore: Swift.Bool
+            ) {
+                self.results = results
+                self.hasMore = hasMore
+            }
+            public enum CodingKeys: String, CodingKey {
+                case results
+                case hasMore = "has_more"
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/DirectReceiptRequest`.
+        public struct DirectReceiptRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/DirectReceiptRequest/through`.
+            public var through: Swift.Int64
+            /// Creates a new `DirectReceiptRequest`.
+            ///
+            /// - Parameters:
+            ///   - through:
+            public init(through: Swift.Int64) {
+                self.through = through
+            }
+            public enum CodingKeys: String, CodingKey {
+                case through
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/DirectTextRequest`.
+        public struct DirectTextRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/DirectTextRequest/client_id`.
+            public var clientId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/DirectTextRequest/body`.
+            public var body: Swift.String
+            /// Creates a new `DirectTextRequest`.
+            ///
+            /// - Parameters:
+            ///   - clientId:
+            ///   - body:
+            public init(
+                clientId: Swift.String,
+                body: Swift.String
+            ) {
+                self.clientId = clientId
+                self.body = body
+            }
+            public enum CodingKeys: String, CodingKey {
+                case clientId = "client_id"
+                case body
             }
         }
         /// * `powerlifting` - Powerlifting
@@ -8521,6 +8708,41 @@ public enum Components {
             public enum CodingKeys: String, CodingKey {
                 case recorded
                 case duplicate
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/InboxEntry`.
+        public struct InboxEntry: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/InboxEntry/peer_id`.
+            public var peerId: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/InboxEntry/username`.
+            public var username: Swift.String
+            /// - Remark: Generated from `#/components/schemas/InboxEntry/latest`.
+            public var latest: Components.Schemas.ChatLine
+            /// - Remark: Generated from `#/components/schemas/InboxEntry/unread`.
+            public var unread: Swift.Bool
+            /// Creates a new `InboxEntry`.
+            ///
+            /// - Parameters:
+            ///   - peerId:
+            ///   - username:
+            ///   - latest:
+            ///   - unread:
+            public init(
+                peerId: Swift.Int,
+                username: Swift.String,
+                latest: Components.Schemas.ChatLine,
+                unread: Swift.Bool
+            ) {
+                self.peerId = peerId
+                self.username = username
+                self.latest = latest
+                self.unread = unread
+            }
+            public enum CodingKeys: String, CodingKey {
+                case peerId = "peer_id"
+                case username
+                case latest
+                case unread
             }
         }
         /// - Remark: Generated from `#/components/schemas/InitialWorkoutExercise`.
@@ -41070,6 +41292,563 @@ public enum Operations {
                     .json
                 ]
             }
+        }
+    }
+    /// - Remark: HTTP `GET /api/v1/social/inbox/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/inbox//get(directInbox)`.
+    public enum DirectInbox {
+        public static let id: Swift.String = "directInbox"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/v1/social/inbox/GET/query`.
+            public struct Query: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/social/inbox/GET/query/before`.
+                public var before: Swift.Int64?
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - before:
+                public init(before: Swift.Int64? = nil) {
+                    self.before = before
+                }
+            }
+            public var query: Operations.DirectInbox.Input.Query
+            /// - Remark: Generated from `#/paths/api/v1/social/inbox/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DirectInbox.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DirectInbox.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.DirectInbox.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - query:
+            ///   - headers:
+            public init(
+                query: Operations.DirectInbox.Input.Query = .init(),
+                headers: Operations.DirectInbox.Input.Headers = .init()
+            ) {
+                self.query = query
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/social/inbox/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/v1/social/inbox/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.DirectInbox)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.DirectInbox {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.DirectInbox.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.DirectInbox.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            ///
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/social/inbox//get(directInbox)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.DirectInbox.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.DirectInbox.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// - Remark: HTTP `GET /api/v1/social/inbox/{peer_id}/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/inbox/{peer_id}//get(directHistory)`.
+    public enum DirectHistory {
+        public static let id: Swift.String = "directHistory"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/GET/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/GET/path/peer_id`.
+                public var peerId: Swift.Int
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - peerId:
+                public init(peerId: Swift.Int) {
+                    self.peerId = peerId
+                }
+            }
+            public var path: Operations.DirectHistory.Input.Path
+            /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/GET/query`.
+            public struct Query: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/GET/query/after`.
+                public var after: Swift.Int64?
+                /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/GET/query/before`.
+                public var before: Swift.Int64?
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - after:
+                ///   - before:
+                public init(
+                    after: Swift.Int64? = nil,
+                    before: Swift.Int64? = nil
+                ) {
+                    self.after = after
+                    self.before = before
+                }
+            }
+            public var query: Operations.DirectHistory.Input.Query
+            /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DirectHistory.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DirectHistory.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.DirectHistory.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - query:
+            ///   - headers:
+            public init(
+                path: Operations.DirectHistory.Input.Path,
+                query: Operations.DirectHistory.Input.Query = .init(),
+                headers: Operations.DirectHistory.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.query = query
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.ChatPage)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.ChatPage {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.DirectHistory.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.DirectHistory.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            ///
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/social/inbox/{peer_id}//get(directHistory)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.DirectHistory.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.DirectHistory.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// - Remark: HTTP `POST /api/v1/social/inbox/{peer_id}/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/inbox/{peer_id}//post(directSend)`.
+    public enum DirectSend {
+        public static let id: Swift.String = "directSend"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/POST/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/POST/path/peer_id`.
+                public var peerId: Swift.Int
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - peerId:
+                public init(peerId: Swift.Int) {
+                    self.peerId = peerId
+                }
+            }
+            public var path: Operations.DirectSend.Input.Path
+            /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DirectSend.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DirectSend.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.DirectSend.Input.Headers
+            /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/POST/requestBody/content/application\/json`.
+                case json(Components.Schemas.DirectTextRequest)
+            }
+            public var body: Operations.DirectSend.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            ///   - body:
+            public init(
+                path: Operations.DirectSend.Input.Path,
+                headers: Operations.DirectSend.Input.Headers = .init(),
+                body: Operations.DirectSend.Input.Body
+            ) {
+                self.path = path
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Created: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/POST/responses/201/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/POST/responses/201/content/application\/json`.
+                    case json(Components.Schemas.ChatLine)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.ChatLine {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.DirectSend.Output.Created.Body
+                /// Creates a new `Created`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.DirectSend.Output.Created.Body) {
+                    self.body = body
+                }
+            }
+            ///
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/social/inbox/{peer_id}//post(directSend)/responses/201`.
+            ///
+            /// HTTP response code: `201 created`.
+            case created(Operations.DirectSend.Output.Created)
+            /// The associated value of the enum case if `self` is `.created`.
+            ///
+            /// - Throws: An error if `self` is not `.created`.
+            /// - SeeAlso: `.created`.
+            public var created: Operations.DirectSend.Output.Created {
+                get throws {
+                    switch self {
+                    case let .created(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "created",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// - Remark: HTTP `POST /api/v1/social/inbox/{peer_id}/read/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/inbox/{peer_id}/read//post(directRead)`.
+    public enum DirectRead {
+        public static let id: Swift.String = "directRead"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/read/POST/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/read/POST/path/peer_id`.
+                public var peerId: Swift.Int
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - peerId:
+                public init(peerId: Swift.Int) {
+                    self.peerId = peerId
+                }
+            }
+            public var path: Operations.DirectRead.Input.Path
+            /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/read/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/social/inbox/{peer_id}/read/POST/requestBody/content/application\/json`.
+                case json(Components.Schemas.DirectReceiptRequest)
+            }
+            public var body: Operations.DirectRead.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - body:
+            public init(
+                path: Operations.DirectRead.Input.Path,
+                body: Operations.DirectRead.Input.Body
+            ) {
+                self.path = path
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// No response body
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/social/inbox/{peer_id}/read//post(directRead)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.DirectRead.Output.NoContent)
+            /// No response body
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/social/inbox/{peer_id}/read//post(directRead)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.DirectRead.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+    }
+    /// - Remark: HTTP `POST /api/v1/social/inbox/messages/{message_id}/report/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/inbox/messages/{message_id}/report//post(directReport)`.
+    public enum DirectReport {
+        public static let id: Swift.String = "directReport"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/v1/social/inbox/messages/{message_id}/report/POST/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/social/inbox/messages/{message_id}/report/POST/path/message_id`.
+                public var messageId: Swift.Int
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - messageId:
+                public init(messageId: Swift.Int) {
+                    self.messageId = messageId
+                }
+            }
+            public var path: Operations.DirectReport.Input.Path
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            public init(path: Operations.DirectReport.Input.Path) {
+                self.path = path
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// No response body
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/social/inbox/messages/{message_id}/report//post(directReport)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.DirectReport.Output.NoContent)
+            /// No response body
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/social/inbox/messages/{message_id}/report//post(directReport)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.DirectReport.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
         }
     }
     /// What has happened to you, newest first.

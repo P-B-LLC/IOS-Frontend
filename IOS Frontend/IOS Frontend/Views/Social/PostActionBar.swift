@@ -65,7 +65,7 @@ struct PostActionBar: View {
             // Share is the system sheet, not something the server hears
             // about: what is being handed over is a link, and where it goes
             // afterwards is not ours to count.
-            ShareLink(item: shareText) {
+            ShareLink(item: post.socialShareText) {
                 actionLabel(
                     symbol: "square.and.arrow.up",
                     count: 0,
@@ -76,24 +76,6 @@ struct PostActionBar: View {
             .accessibilityLabel("Share")
         }
         .padding(.top, 2)
-    }
-
-    /// What leaves the app. A description rather than a URL: Repbase has no
-    /// public web page for a post, and a link that opens nothing is worse
-    /// than no link.
-    private var shareText: String {
-        let shown = post.displayed
-        let who = shown.author.displayName
-        if !shown.caption.isEmpty {
-            return String(localized: "\(who) on Rytivo: \(shown.caption)", bundle: .app, locale: .app)
-        }
-        if let workout = shown.workout {
-            return String(localized: "\(who) trained \(workout.title) on Rytivo.", bundle: .app, locale: .app)
-        }
-        if let meal = shown.meal {
-            return String(localized: "\(who) logged \(meal.name) on Rytivo.", bundle: .app, locale: .app)
-        }
-        return String(localized: "\(who) posted on Rytivo.", bundle: .app, locale: .app)
     }
 
     private func action(
@@ -144,5 +126,25 @@ struct PostActionBar: View {
                 .replacingOccurrences(of: ".0k", with: "k")
         }
         return "\(Int(thousands.rounded()))k"
+    }
+}
+
+extension FeedPost {
+    /// What leaves the app. A description rather than a URL: Repbase has no
+    /// public web page for a post, and a link that opens nothing is worse
+    /// than no link.
+    var socialShareText: String {
+        let shown = displayed
+        let who = shown.author.displayName
+        if !shown.caption.isEmpty {
+            return String(localized: "\(who) on Rytivo: \(shown.caption)", bundle: .app, locale: .app)
+        }
+        if let workout = shown.workout {
+            return String(localized: "\(who) trained \(workout.title) on Rytivo.", bundle: .app, locale: .app)
+        }
+        if let meal = shown.meal {
+            return String(localized: "\(who) logged \(meal.name) on Rytivo.", bundle: .app, locale: .app)
+        }
+        return String(localized: "\(who) posted on Rytivo.", bundle: .app, locale: .app)
     }
 }
