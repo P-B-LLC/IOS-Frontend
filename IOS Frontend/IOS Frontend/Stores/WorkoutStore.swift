@@ -537,8 +537,8 @@ final class WorkoutStore {
     /// posted. A failure is reported through `persistenceError` like every
     /// other read, so the composer can say so instead of showing an empty list
     /// that looks like "you have never trained".
-    func loadPostableSessions() async {
-        guard let repository else { return }
+    func loadPostableSessions() async -> String? {
+        guard let repository else { return nil }
         let generation = connectionGeneration
         isLoadingPostableSessions = true
         defer {
@@ -549,11 +549,14 @@ final class WorkoutStore {
 
         do {
             let sessions = try await repository.completedSessions()
-            guard connectionGeneration == generation else { return }
+            guard connectionGeneration == generation else { return nil }
             postableSessions = sessions
+            return nil
         } catch {
-            guard connectionGeneration == generation else { return }
+            guard connectionGeneration == generation else { return nil }
+            guard !Task.isCancelled else { return nil }
             persistenceError = error.userFacingMessage
+            return error.userFacingMessage
         }
     }
 

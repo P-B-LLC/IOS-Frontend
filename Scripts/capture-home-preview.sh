@@ -80,9 +80,13 @@ data="$(xcrun simctl get_app_container "$device" com.pbllc.rytivo data)"
 mkdir -p "$data/Documents"
 # Three-second H.264 test pattern from the backend's video parser fixtures.
 cp "$repo/Scripts/Fixtures/three_seconds.mp4" "$data/Documents/preview.mp4"
+# Populate only the throwaway simulator library for the embedded Photos picker.
+assets="$repo/IOS Frontend/IOS Frontend/Assets.xcassets"
+xcrun simctl addmedia "$device" "$assets/TrainingCardio.imageset/photo.png" \
+    "$assets/TrainingStrength.imageset/photo.png" "$repo/Scripts/Fixtures/three_seconds.mp4"
 for appearance in light dark; do
     xcrun simctl ui "$device" appearance "$appearance"
-    for social in feed recipe photo video recipe-photo recipe-open comments messages; do
+    for social in feed recipe photo video recipe-photo recipe-open comments messages compose compose-photo compose-video; do
         SIMCTL_CHILD_REPBASE_SOCIAL_PREVIEW="$social" \
             SIMCTL_CHILD_REPBASE_APPEARANCE="$appearance" \
             xcrun simctl launch --terminate-running-process "$device" com.pbllc.rytivo -social.newFeed YES -AppleLanguages '(en)'

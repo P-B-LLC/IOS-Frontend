@@ -145,41 +145,6 @@ nonisolated enum PostSource: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// One row in the composer's picker.
-///
-/// The three sources are flattened to a title, a subtitle and an id so they can
-/// share one list: what differs between a workout, a meal and a calendar entry
-/// is where the row came from, not how it is drawn.
-nonisolated struct PostCandidate: Identifiable, Hashable, Sendable {
-    let kind: PostKind
-    /// The backend id of the thing being posted, which is all the create
-    /// request carries besides the caption.
-    let sourceID: Int
-    let title: String
-    let subtitle: String
-    /// The day it happened, so the composer can offer one day at a time
-    /// instead of a list of everything ever recorded.
-    let day: Date?
-
-    init(
-        kind: PostKind,
-        sourceID: Int,
-        title: String,
-        subtitle: String,
-        day: Date? = nil
-    ) {
-        self.kind = kind
-        self.sourceID = sourceID
-        self.title = title
-        self.subtitle = subtitle
-        self.day = day
-    }
-
-    /// Unique across sources: two different kinds can hold the same id, since
-    /// each is numbered by its own table.
-    var id: String { "\(kind.apiValue)-\(sourceID)" }
-}
-
 /// A backend id, wrapped so a screen can drive a share sheet from it.
 ///
 /// Conforming `Int` to `Identifiable` would make every integer in the app
