@@ -89,6 +89,19 @@ final class SocialFeedExperienceTests: XCTestCase {
         XCTAssertFalse(SocialFeedExperience.isEnabled(defaults, now: now))
     }
 
+    func testSimulatorLaunchArgumentsSelectOnlyTheInterface() {
+        defaults.set("YES", forKey: SocialFeedExperience.enabledKey)
+        XCTAssertTrue(SocialFeedExperience.isEnabled(defaults, now: now))
+        XCTAssertFalse(SocialFeedExperience.autoplayPreferred(defaults, now: now))
+        XCTAssertFalse(SocialFeedExperience.measures(defaults, now: now))
+
+        remember { $0.newFeed = true }
+        defaults.set("NO", forKey: SocialFeedExperience.enabledKey)
+        XCTAssertFalse(SocialFeedExperience.isEnabled(defaults, now: now))
+        defaults.set("invalid", forKey: SocialFeedExperience.enabledKey)
+        XCTAssertTrue(SocialFeedExperience.isEnabled(defaults, now: now))
+    }
+
     func testAnUnreadableAnswerIsOff() {
         defaults.set(Data("not json".utf8), forKey: SocialFeedExperience.serverKey)
         defaults.set(now, forKey: SocialFeedExperience.serverDateKey)
