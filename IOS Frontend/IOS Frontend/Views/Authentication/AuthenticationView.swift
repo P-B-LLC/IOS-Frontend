@@ -384,7 +384,12 @@ private struct AccountRegistrationView: View {
                     Spacer()
                     Text("Create Account").font(.community(.headline, weight: .bold))
                     Spacer()
-                    Color.clear.frame(width: 44, height: 44)
+                    Image("RytivoLogoMark")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 30, height: 30)
+                        .frame(width: 44, height: 44)
+                        .accessibilityHidden(true)
                 }
 
                 VStack(alignment: .leading, spacing: 7) {

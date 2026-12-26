@@ -51,6 +51,15 @@ final class RytivoBrandPresentationTests: XCTestCase {
         XCTAssertFalse(planner.contains("Text(\"Rytivo\")"))
     }
 
+    func testRegistrationMarkIsDecorative() throws {
+        let authentication = try source("IOS Frontend/IOS Frontend/Views/Authentication/AuthenticationView.swift")
+        let registration = try XCTUnwrap(authentication.range(of: "struct AccountRegistrationView: View"))
+        let body = String(authentication[registration.upperBound...])
+        let mark = try XCTUnwrap(body.range(of: "Image(\"RytivoLogoMark\")"))
+        let modifiers = body[mark.upperBound...].prefix(while: { $0 != "}" })
+        XCTAssertTrue(modifiers.contains(".accessibilityHidden(true)"))
+    }
+
     func testExistingBrandPlacementsKeepTheSharedLocalAsset() throws {
         let app = try source("IOS Frontend/IOS Frontend/IOS_FrontendApp.swift")
         let profile = try source("IOS Frontend/IOS Frontend/Views/Profile/SocialProfileView.swift")

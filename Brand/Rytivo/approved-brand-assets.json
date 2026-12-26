@@ -1,16 +1,22 @@
 {
-  "design": "https://www.figma.com/design/FbMNgG8cuZfrRFzQTtIVCy?node-id=527-17415",
-  "approved_on": "2026-11-16",
-  "name": "Essential Runner",
-  "mark_node": "527:17391",
-  "wordmark_node": "527:17400",
-  "app_icon_node": "527:17424",
-  "production_exports": {"light": "535:17443", "dark": "535:17448", "icon": "535:17453", "preview": "535:17455"},
-  "wordmark": {"text": "rytivo", "font": "NunitoSans-SemiBold", "tracking_em": -0.01, "mark_size": 112, "gap": 8, "font_size": 66},
+  "name": "Blade / 02 Blaze on white",
+  "approved_on": "2026-12-25",
+  "source": "Brand/Rytivo/rytivo-blade-blaze.svg",
+  "mark": "#FF6000",
+  "background": "#FFFFFF",
+  "wordmark": {
+    "text": "rytivo",
+    "font": "NunitoSans-SemiBold",
+    "tracking_em": -0.01,
+    "mark_size": 112,
+    "gap": 8,
+    "font_size": 66
+  },
   "sha256": {
-    "IOS Frontend/IOS Frontend/Assets.xcassets/RytivoLogoMark.imageset/RytivoLogoMark.svg": "c6642de5138aa4efdc77efd694c648e4b58eeacf6f319d0483de4b13fc7d676a",
-    "IOS Frontend/IOS Frontend/Assets.xcassets/RytivoLogoMark.imageset/RytivoLogoMarkDark.svg": "f8e20b2d1d6e889c76cd028d734a4c6bfba59a3294e1e29a2d46f15c7202d207",
-    "IOS Frontend/IOS Frontend/Assets.xcassets/AppIcon.appiconset/Rytivo-AppIcon-1024.png": "8f982cb695ea0c754e434f644195057d42201db82e48b564b9eabe9eb65832f2",
-    "Brand/Rytivo/rytivo-essential-runner-icon-preview.png": "1baa299b0f21280b10f2bdd41b1de5e9a560af76cc4d8d968a3043a07e9e20cd"
+    "Brand/Rytivo/rytivo-blade-blaze.svg": "d5a6c617f835ce02fd3ae1fae983cdbb7ef4a959e77f4779c3cccef477a6f635",
+    "IOS Frontend/IOS Frontend/Assets.xcassets/RytivoLogoMark.imageset/RytivoLogoMark.svg": "5dede1c6733620a26b7a440df6eea175c75ab9df1a910b4e08ea04ded654b0d7",
+    "IOS Frontend/IOS Frontend/Assets.xcassets/RytivoLogoMark.imageset/RytivoLogoMarkDark.svg": "5dede1c6733620a26b7a440df6eea175c75ab9df1a910b4e08ea04ded654b0d7",
+    "IOS Frontend/IOS Frontend/Assets.xcassets/AppIcon.appiconset/Rytivo-AppIcon-1024.png": "13aa3e321f793e0383b94a9754625ca89397c6b9e3808e279c37125a371d00cb",
+    "Brand/Rytivo/rytivo-blade-blaze-icon-preview.png": "b4774761dce04873b257ce73b8c70763f008ec3328ac956b307083cfe159337f"
   }
 }
