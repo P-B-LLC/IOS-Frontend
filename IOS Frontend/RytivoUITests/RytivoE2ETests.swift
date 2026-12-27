@@ -732,7 +732,7 @@ final class RytivoE2ETests: XCTestCase {
         XCTAssertTrue(element(labelContaining: "Push Day").waitForExistence(timeout: 20), "today's workout is on the agenda")
         shot("01 agenda")
 
-        let add = app.buttons["Add Task"].firstMatch
+        let add = app.buttons["planner.addTask"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 10), "add a task")
         add.tap()
         let title = app.textFields["What needs doing?"]
@@ -741,9 +741,7 @@ final class RytivoE2ETests: XCTestCase {
         dismissKeyboard()
         app.buttons["Add task"].firstMatch.tap()
 
-        // Untimed, so it is listed under Anytime, below the hourly schedule,
-        // in a lazy stack that only builds rows once they are scrolled to.
-        // Dragged from below the schedule: a swipe on it scrolls the hours.
+        // Untimed entries remain under Anytime on the selected day.
         let actions = app.buttons["Actions for Stretch E2E"].firstMatch
         for _ in 0..<6 where !actions.exists || !actions.isHittable {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
@@ -1051,10 +1049,13 @@ final class RytivoE2ETests: XCTestCase {
     /// Opens the calendar on `date` and checks whether `name` is on its agenda.
     func expectOnCalendar(_ name: String, on date: Date, present: Bool) {
         app.buttons["tab.planner"].tap()
-        // The calendar opens on a month; a day left open from an earlier
-        // check is closed back to it first.
-        let backToMonth = app.buttons["planner.backToMonth"]
-        if backToMonth.waitForExistence(timeout: 3) { backToMonth.tap() }
+        let grid = app.otherElements["planner.monthGrid"]
+        if !grid.exists {
+            let toggle = app.buttons["planner.toggleMonth"]
+            for _ in 0..<5 where !toggle.isHittable { app.swipeDown() }
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            toggle.tap()
+        }
         // A day cell is one accessibility element of type Other, inside the grid.
         let day = app.otherElements["planner.monthGrid"].otherElements["planner.date.\(dateKey(date))"]
         if !day.waitForExistence(timeout: 10) {

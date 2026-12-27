@@ -13,6 +13,9 @@ struct PlannerDaySchedule: View {
     var additionalItems: [CalendarMonthItem] = []
     var additionalIsLoading = false
     var onSelectShared: ((CalendarMonthItem) -> Void)? = nil
+    var onChooseTime: ((Date) -> Void)? = nil
+    var googleItems: [GoogleCalendarProjection] = []
+    var onSelectGoogle: ((GoogleCalendarProjection.Key) -> Void)? = nil
 
     @State private var positionedDate: String?
 
@@ -25,12 +28,14 @@ struct PlannerDaySchedule: View {
         let grouped = PlannerHourAgenda.grouped(entries, time: { $0.time })
         let date = PlannerStore.dateString(store.selectedDate)
         let shared = PlannerHourAgenda.grouped(additionalItems.filter { $0.date == date }, time: { $0.time })
+        let provider = PlannerHourAgenda.grouped(googleItems.filter { $0.key.day == date }, time: { $0.item.time })
 
         ScrollViewReader { reader in
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
                     ForEach(PlannerHourAgenda.hours, id: \.self) { hour in
-                        hourRow(hour, entries: grouped[hour] ?? [], shared: shared[hour] ?? [])
+                        hourRow(hour, entries: grouped[hour] ?? [], shared: shared[hour] ?? [],
+                                provider: provider[hour] ?? [])
                             .id(hour)
                     }
                 }
@@ -44,7 +49,7 @@ struct PlannerDaySchedule: View {
                 // Completing a task or refreshing must not jump the scroll.
                 guard !store.isLoading, !additionalIsLoading, positionedDate != date else { return }
                 let hour = PlannerHourAgenda.initialHour(
-                    scheduledHours: Array(Set(grouped.keys).union(shared.keys)),
+                    scheduledHours: Array(Set(grouped.keys).union(shared.keys).union(provider.keys)),
                     isToday: Calendar.current.isDateInToday(store.selectedDate),
                     currentHour: Calendar.current.component(.hour, from: Date())
                 )
@@ -72,20 +77,32 @@ struct PlannerDaySchedule: View {
         let time: String?
         let own: PlannerEntry?
         let shared: CalendarMonthItem?
+        var provider: GoogleCalendarProjection? = nil
     }
 
-    private func hourRow(_ hour: Int, entries: [PlannerEntry], shared: [CalendarMonthItem]) -> some View {
+    private func hourRow(_ hour: Int, entries: [PlannerEntry], shared: [CalendarMonthItem],
+                         provider: [GoogleCalendarProjection]) -> some View {
         let items = entries.map { Item(id: "own:" + $0.id.uuidString, time: $0.time, own: $0, shared: nil) }
             + shared.map { Item(id: "shared:" + $0.id, time: $0.time, own: nil, shared: $0) }
+            + provider.map { Item(id: $0.id, time: $0.item.time, own: nil, shared: nil, provider: $0) }
         return HStack(alignment: .top, spacing: 8) {
-            Text(Self.label(for: hour))
-                .font(.community(.caption2, weight: .medium))
-                .foregroundStyle(timeOfDay.canvasSecondaryText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .typeSizeCeiling()
-                .frame(width: 38, alignment: .leading)
-                .padding(.top, 6)
+            let slot = CalendarAgendaTiming.slot(hour: hour, day: store.selectedDate)
+            Button {
+                if let slot { onChooseTime?(slot) }
+            } label: {
+                VStack(spacing: 5) {
+                    Text(Self.label(for: hour))
+                        .font(.community(.caption2, weight: .medium))
+                        .lineLimit(1).minimumScaleFactor(0.7).typeSizeCeiling()
+                    if slot != nil && onChooseTime != nil { Image(systemName: "plus.circle") }
+                }
+                .frame(width: 48, height: 56).contentShape(Rectangle())
+            }
+            .disabled(slot == nil || onChooseTime == nil || !store.isEditingEnabled || store.isLoading)
+            .tint(PlannerStyle.accentText)
+            .accessibilityLabel("Add Event")
+            .accessibilityValue(Text(Self.label(for: hour)))
+            .accessibilityIdentifier("planner.hour.\(hour)")
 
             VStack(alignment: .leading, spacing: 8) {
                 if items.isEmpty {
@@ -98,6 +115,8 @@ struct PlannerDaySchedule: View {
                                         onOpenWorkout: onOpenWorkout)
                     } else if let shared = item.shared {
                         CalendarSharedItemRow(item: shared, onSelect: onSelectShared)
+                    } else if let provider = item.provider {
+                        CalendarGoogleItemRow(projection: provider, onSelect: onSelectGoogle)
                     }
                 }
             }

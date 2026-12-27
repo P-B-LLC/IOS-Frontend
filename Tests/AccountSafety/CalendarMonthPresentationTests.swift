@@ -69,6 +69,63 @@ final class CalendarMonthPresentationTests: XCTestCase {
         XCTAssertEqual(CalendarMonthPresentation.overflow(ownCount: -1, sharedTotal: -1, shown: 2), 0)
     }
 
+    func testHiddenPlansAndIncompleteReadsNeverClaimTheDayIsOpen() {
+        for mask in 0..<16 {
+            let show = CalendarMonthPresentation.canShowFreeDay(
+                hasHiddenCalendars: mask & 1 != 0, filtered: mask & 2 != 0,
+                loading: mask & 4 != 0, readFailed: mask & 8 != 0
+            )
+            XCTAssertEqual(show, mask == 0)
+        }
+    }
+
+    func testAccountAgendaFollowsTheActualClockAndKeepsUntimedAndForeignPlans() throws {
+        let cal = calendar()
+        let now = try XCTUnwrap(cal.date(from: DateComponents(year: 2026, month: 12, day: 30, hour: 11, minute: 25)))
+        func classify(_ time: String?, duration: Int? = nil, zone: String? = nil, day: Date? = nil) -> CalendarAgendaTiming {
+            CalendarAgendaTiming.classify(time: time, duration: duration, timezone: zone, day: day ?? now, now: now, calendar: cal)
+        }
+        XCTAssertEqual(classify("11:00:00", duration: 25), .earlier)
+        XCTAssertEqual(classify("11:00", duration: 26), .happening)
+        XCTAssertEqual(classify("11:25"), .happening)
+        XCTAssertEqual(classify("12:00"), .later(35))
+        XCTAssertEqual(classify("12:00", zone: "America/Los_Angeles"), .later(35))
+        XCTAssertEqual(classify("12:00", zone: "Europe/Paris"), .scheduled)
+        XCTAssertEqual(classify("08:00", zone: "unknown"), .scheduled)
+        XCTAssertEqual(classify(nil), .anytime)
+        XCTAssertEqual(classify("25:90"), .anytime)
+        let tomorrow = try XCTUnwrap(cal.date(byAdding: .day, value: 1, to: now))
+        XCTAssertEqual(classify("08:00", day: tomorrow), .scheduled)
+    }
+
+    func testHourlyCreationCannotMoveToAnotherDateOrThroughAMissingHour() throws {
+        let cal = calendar()
+        let spring = try XCTUnwrap(cal.date(from: DateComponents(year: 2026, month: 3, day: 8)))
+        XCTAssertNil(CalendarAgendaTiming.slot(hour: 2, day: spring, calendar: cal))
+        XCTAssertNil(CalendarAgendaTiming.slot(hour: 24, day: spring, calendar: cal))
+        for hour in [0, 1, 3, 23] {
+            let start = try XCTUnwrap(CalendarAgendaTiming.slot(hour: hour, day: spring, calendar: cal))
+            XCTAssertTrue(cal.isDate(start, inSameDayAs: spring))
+            XCTAssertEqual(cal.component(.hour, from: start), hour)
+        }
+    }
+
+    func testAccountLaunchAndCalendarStayIndependentFromSampleData() throws {
+        let app = "IOS Frontend/IOS Frontend/"
+        let live = try source(app + "Views/Planner/PlannerView.swift")
+        XCTAssertTrue(live.contains("PlannerAccountAgenda("))
+        XCTAssertTrue(live.contains("PlannerWeekHeader("))
+        XCTAssertTrue(live.contains("store.saveReportingFailure(entry, steps: steps)"))
+        XCTAssertFalse(live.contains("CalendarSandbox"))
+        let sandbox = try source(app + "Views/Planner/CalendarSandboxLaunch.swift")
+        XCTAssertTrue(sandbox.hasPrefix("#if DEBUG && RYTIVO_CALENDAR_LAB"))
+        let launcher = try source("Scripts/run-account-calendar.sh")
+        XCTAssertFalse(launcher.contains("-RYTIVOCalendarLab"))
+        XCTAssertFalse(launcher.contains("simctl uninstall"))
+        XCTAssertFalse(launcher.contains("simctl erase"))
+        XCTAssertTrue(launcher.contains("simctl install"))
+    }
+
     private func source(_ path: String) throws -> String {
         let root = try XCTUnwrap(ProcessInfo.processInfo.environment["RYTIVO_TEST_REPOSITORY"])
         return try String(contentsOf: URL(fileURLWithPath: root).appendingPathComponent(path), encoding: .utf8)

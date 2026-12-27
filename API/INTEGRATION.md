@@ -1,5 +1,26 @@
 # iOS integration map
 
+## Social discovery development build
+
+The new API calls require the updated generated client. A normal build keeps
+the existing Discover path and leaves media bookmarks unavailable. In a
+development checkout on macOS with Xcode selected and REPBASE_API_URL set to
+an isolated HTTPS test origin, run the following.
+
+```bash
+RYTIVO_DISCOVERY_API=1 bash Scripts/validate-social-refresh.sh
+```
+
+The opt-in regenerates the Swift client from the local OpenAPI document before
+the Swift package checks and simulator build. Review the complete generated
+diff before committing any contract changes. Keep the switch off until both
+builds are verified. The new server flags discovery_v2 and private_bookmarks
+are independent. In the opt-in build test both absent, each alone and both on.
+With a booted disposable simulator, INSTALL_SIMULATOR=1 adds installation and
+launch. Confirm foreground and background playback, v2 impressions, VoiceOver,
+account switch during a pending page, tab position, empty or expired pages,
+save and unsave, friend placement, search restoration and revoked access.
+
 `openapi.yaml` is the source of truth for the Repbase backend. Authentication,
 the current-week workout plan, and workout-session logging are now connected
 through the generated client rather than a parallel local persistence model.

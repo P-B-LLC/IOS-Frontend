@@ -4993,6 +4993,67 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/social/bookmarks/:
+    get:
+      operationId: social_bookmarks_list
+      parameters:
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - social
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPostList'
+          description: ''
+  /api/v1/social/bookmarks/{id}/:
+    put:
+      operationId: social_bookmarks_put
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - social
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+    delete:
+      operationId: social_bookmarks_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - social
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/v1/social/comments/:
     get:
       operationId: social_comments_list
@@ -5221,6 +5282,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PostReportResult'
+          description: ''
+  /api/v1/social/discover/:
+    get:
+      operationId: social_discover_list
+      description: Unfollowed public originals in recommendation order. Search stays
+        independent.
+      parameters:
+      - in: query
+        name: attachments
+        schema:
+          type: string
+          enum:
+          - full
+          - summary
+        description: How much of each posted workout or recipe to send. `full`, the
+          default, sends every exercise and food. `summary` sends the title and totals
+          a card prints and leaves `exercises`, `entries` and `cooking_instructions`
+          empty, with `details_included` false; read the post itself for the rest.
+      - in: query
+        name: cursor
+        schema:
+          type: string
+        description: Opaque next cursor. Refresh after 400.
+      - in: query
+        name: page_size
+        schema:
+          type: integer
+        description: 1 to 50. Defaults to 20.
+      tags:
+      - social
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForYouPage'
           description: ''
   /api/v1/social/features/:
     get:
@@ -5528,6 +5628,142 @@ paths:
               schema:
                 $ref: '#/components/schemas/ImpressionResult'
           description: ''
+  /api/v1/social/inbox/:
+    get:
+      operationId: directInbox
+      parameters:
+      - in: query
+        name: before
+        schema:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+      tags:
+      - social
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DirectInbox'
+          description: ''
+  /api/v1/social/inbox/{peer_id}/:
+    get:
+      operationId: directHistory
+      parameters:
+      - in: query
+        name: after
+        schema:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+      - in: query
+        name: before
+        schema:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+      - in: path
+        name: peer_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - social
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatPage'
+          description: ''
+    post:
+      operationId: directSend
+      parameters:
+      - in: path
+        name: peer_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - social
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DirectTextRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/DirectTextRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DirectTextRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatLine'
+          description: ''
+  /api/v1/social/inbox/{peer_id}/read/:
+    post:
+      operationId: directRead
+      parameters:
+      - in: path
+        name: peer_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - social
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DirectReceiptRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/DirectReceiptRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DirectReceiptRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/social/inbox/messages/{message_id}/report/:
+    post:
+      operationId: directReport
+      parameters:
+      - in: path
+        name: message_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - social
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/v1/social/notifications/:
     get:
       operationId: social_notifications_list
@@ -7982,6 +8218,35 @@ components:
       - confirm_username
       - reason
       - version
+    ChatLine:
+      type: object
+      properties:
+        id:
+          type: integer
+        sender_id:
+          type: integer
+        body:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - body
+      - created_at
+      - id
+      - sender_id
+    ChatPage:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatLine'
+        has_more:
+          type: boolean
+      required:
+      - has_more
+      - results
     ClearScheduleResult:
       type: object
       description: How many planned days were cleared.
@@ -8445,6 +8710,41 @@ components:
           type: boolean
       required:
       - resolved
+    DirectInbox:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/InboxEntry'
+        has_more:
+          type: boolean
+      required:
+      - has_more
+      - results
+    DirectReceiptRequest:
+      type: object
+      properties:
+        through:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+      required:
+      - through
+    DirectTextRequest:
+      type: object
+      properties:
+        client_id:
+          type: string
+          format: uuid
+        body:
+          type: string
+          minLength: 1
+          maxLength: 1000
+      required:
+      - body
+      - client_id
     DisciplinesEnum:
       enum:
       - powerlifting
@@ -9081,6 +9381,10 @@ components:
         viewer_has_reposted:
           type: boolean
           readOnly: true
+        viewer_bookmarked:
+          type: boolean
+          readOnly: true
+          default: false
         viewer_saved:
           type: boolean
           readOnly: true
@@ -9661,6 +9965,23 @@ components:
         playback_failed:
           type: boolean
           default: false
+        interrupted:
+          type: boolean
+        manual_replay:
+          type: boolean
+        sound_id:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+        unmuted:
+          type: boolean
+        sound_opened:
+          type: boolean
+        audible_ms:
+          type: integer
+          maximum: 600000
+          minimum: 0
         attachment_opened:
           type: boolean
           default: false
@@ -9683,6 +10004,22 @@ components:
           default: false
       required:
       - recorded
+    InboxEntry:
+      type: object
+      properties:
+        peer_id:
+          type: integer
+        username:
+          type: string
+        latest:
+          $ref: '#/components/schemas/ChatLine'
+        unread:
+          type: boolean
+      required:
+      - latest
+      - peer_id
+      - unread
+      - username
     InitialWorkoutExercise:
       type: object
       properties:
@@ -11914,6 +12251,10 @@ components:
         viewer_has_reposted:
           type: boolean
           readOnly: true
+        viewer_bookmarked:
+          type: boolean
+          readOnly: true
+          default: false
         viewer_saved:
           type: boolean
           readOnly: true
@@ -14307,6 +14648,12 @@ components:
           type: boolean
           readOnly: true
         ranked_for_you:
+          type: boolean
+          readOnly: true
+        discovery_v2:
+          type: boolean
+          readOnly: true
+        private_bookmarks:
           type: boolean
           readOnly: true
     Sound:

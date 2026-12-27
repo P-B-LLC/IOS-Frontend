@@ -14,6 +14,7 @@
 //
 
 import UIKit
+import ImageIO
 
 enum PhotoDecoding {
     /// A picked photo, with its pixels already decoded.
@@ -34,5 +35,36 @@ enum PhotoDecoding {
     nonisolated static func decoded(_ data: Data) async -> UIImage? {
         guard let image = UIImage(data: data) else { return nil }
         return image.preparingForDisplay() ?? image
+    }
+
+    /// Decodes at the size being drawn rather than the size that was uploaded.
+    ///
+    /// `CGImageSourceCreateThumbnailAtIndex` never builds the full-size bitmap,
+    /// so a four-megabyte photograph costs what a small one costs.
+    ///
+    /// `@concurrent` is what actually keeps this off the main thread, and it
+    /// is doing more work than it looks like. This type is main-actor
+    /// isolated, and an unstructured `Task {}` started inside it inherits
+    /// that isolation -- so the body above ran on the main actor, and this
+    /// function ran there with it. `nonisolated` never moved it: that says
+    /// the work does not *need* the main actor, not that it leaves it. Every
+    /// photo in the feed was therefore decoded on the main thread, which is
+    /// the one thing the comment at the top of this file promises it is not.
+    @concurrent
+    nonisolated static func downsample(_ data: Data, maxPixel: CGFloat) async -> UIImage? {
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else {
+            return nil
+        }
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(maxPixel, 1),
+        ] as CFDictionary
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage)
     }
 }

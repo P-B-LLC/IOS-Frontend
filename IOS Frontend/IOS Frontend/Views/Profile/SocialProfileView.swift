@@ -447,6 +447,17 @@ struct SocialProfileView: View {
             VStack(alignment: .leading, spacing: 8) {
                 RelationshipBadge(relationship: relationship)
                 FollowButton(person: author, relationship: relationship, viewerID: store.viewerID, size: .large)
+                if relationship.badge == .mutual, !social.isBlockedForChat(author.id) {
+                    NavigationLink {
+                        DirectThreadView(peer: author)
+                    } label: {
+                        Label("Message", systemImage: "paperplane")
+                            .font(.community(.subheadline, weight: .bold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(timeOfDay.surfaceRaised, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             .animation(.snappy(duration: 0.2), value: relationship)
         }

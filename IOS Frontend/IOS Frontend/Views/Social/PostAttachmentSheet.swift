@@ -45,7 +45,7 @@ struct PostAttachmentSheet: View {
                         ProgressView()
                             .frame(maxWidth: .infinity, minHeight: 120)
                     }
-                    SaveAttachmentButton(post: post, timeOfDay: timeOfDay, isWide: true)
+                    SaveAttachmentButton(post: post, timeOfDay: timeOfDay)
                 }
                 .padding(.horizontal, 22)
                 .padding(.top, 22)
@@ -90,7 +90,13 @@ struct PostAttachmentSheet: View {
 
     private func exercises(_ workout: PostWorkoutSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("\(workout.exerciseCount) exercises")
+            Group {
+                if workout.exerciseCount == 0, let activity = workout.plannedActivity {
+                    Text(activity.title)
+                } else {
+                    Text("\(workout.exerciseCount) exercises")
+                }
+            }
                 .font(.community(.footnote, weight: .bold))
                 .foregroundStyle(timeOfDay.accent)
                 .padding(.bottom, 6)

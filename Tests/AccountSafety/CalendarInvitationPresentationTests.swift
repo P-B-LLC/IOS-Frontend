@@ -121,6 +121,38 @@ final class CalendarInvitationPresentationTests: XCTestCase {
         XCTAssertFalse(filterContents.contains("showingInvitations = true"))
     }
 
+    func testInlineResponseMustRevalidateBeforeAnyGridInsertion() throws {
+        let store = try source("IOS Frontend/IOS Frontend/Stores/CalendarSharingStore.swift")
+        let respond = try block(named: "func respond(", in: store)
+        let post = try XCTUnwrap(respond.range(of: "try await repository.respond("))
+        let reload = try XCTUnwrap(respond.range(of: "await refreshCurrent()"))
+        XCTAssertLessThan(post.lowerBound, reload.lowerBound)
+        XCTAssertTrue(respond[..<post.lowerBound].contains("revision == connectionRevision"))
+        XCTAssertTrue(respond[..<post.lowerBound].contains("invitations.contains(invitation)"))
+        XCTAssertTrue(respond[post.upperBound..<reload.lowerBound].contains("guard account == generation"))
+        for collection in ["monthDays", "dayItems", "planner.save"] {
+            XCTAssertFalse(respond.contains(collection))
+        }
+        let toggle = try block(named: "func toggle(", in: store)
+        XCTAssertTrue(toggle.contains("readID = UUID()"))
+        XCTAssertTrue(toggle.contains("monthDays = []"))
+        XCTAssertTrue(toggle.contains("dayItems = []"))
+    }
+
+    func testInlinePreviewIsSeparateFromSharedItemsAndRetainsEventKind() throws {
+        let workspace = try source("IOS Frontend/IOS Frontend/Views/Planner/CalendarWorkspaceView.swift")
+        let preview = try block(named: "private var invitationPreview", in: workspace)
+        XCTAssertTrue(preview.contains("pending.first"))
+        XCTAssertTrue(preview.contains("count: pending.count"))
+        XCTAssertTrue(preview.contains("showingInvitations = true"))
+        XCTAssertFalse(preview.contains("CalendarMonthItem("))
+        let display = try block(named: "private func display(", in: workspace)
+        XCTAssertTrue(display.contains("isEvent: plan.kind == \"event\""))
+        let refresh = try block(named: "private func reloadCalendar()", in: workspace)
+        XCTAssertTrue(refresh.contains("planner.refreshScheduledWorkouts()"))
+        XCTAssertTrue(refresh.contains("reloadSharing()"))
+    }
+
     func testDedicatedInvitationButtonUsesTheSingleWorkspaceSheetPath() throws {
         let workspace = try source("IOS Frontend/IOS Frontend/Views/Planner/CalendarWorkspaceView.swift")
         XCTAssertEqual(workspace.components(separatedBy: ".sheet(isPresented: $showingInvitations)").count - 1, 1)

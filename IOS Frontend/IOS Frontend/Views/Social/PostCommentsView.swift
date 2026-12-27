@@ -34,11 +34,18 @@ struct PostCommentsView: View {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     header
 
+                    if let message = store.commentErrors[postID] {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(message).font(.community(.footnote)).foregroundStyle(timeOfDay.secondaryText)
+                            Button("Try again") { Task { await store.loadComments(for: postID) } }
+                                .buttonStyle(.bordered)
+                        }
+                    }
                     if store.isLoadingComments(for: postID) && threads.isEmpty {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 30)
-                    } else if threads.isEmpty {
+                    } else if threads.isEmpty && store.commentErrors[postID] == nil {
                         empty
                     } else {
                         ForEach(threads) { thread in
@@ -56,6 +63,8 @@ struct PostCommentsView: View {
                 .padding(.bottom, 18)
             }
             .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .refreshable { await store.loadComments(for: postID) }
 
             composer
         }
@@ -176,16 +185,21 @@ struct PostCommentsView: View {
                 Button {
                     send()
                 } label: {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.community(size: 27))
-                        .foregroundStyle(
-                            draft.isSendable
-                                ? timeOfDay.accent
-                                : timeOfDay.secondaryText.opacity(0.4)
-                        )
+                    Group {
+                        if store.isSendingComment {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "arrow.up.circle.fill")
+                                .font(.system(size: 32))
+                                .foregroundStyle(draft.isSendable ? timeOfDay.accent : timeOfDay.secondaryText.opacity(0.4))
+                        }
+                    }
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(!draft.isSendable || store.isSendingComment)
+                .accessibilityLabel("Send comment")
             }
             .padding(.horizontal, RepbaseDesign.pageInset)
             .padding(.vertical, 10)
@@ -202,6 +216,7 @@ struct PostCommentsView: View {
     }
 
     private func send() {
+        guard draft.isSendable, !store.isSendingComment else { return }
         let sending = draft
         // Cleared before the round trip so the box is ready for the next
         // thought; a failure puts the words back rather than losing them.
@@ -210,8 +225,8 @@ struct PostCommentsView: View {
         // what the reader wants to see next, not half a screen of keyboard.
         isWriting = false
         Task {
-            await store.addComment(sending, toPost: postID)
-            if store.errorMessage != nil, draft.body.isEmpty {
+            let sent = await store.addComment(sending, toPost: postID)
+            if !sent, draft.body.isEmpty, draft.replyingTo == nil {
                 // Nothing was sent, so the words come back and so does the
                 // keyboard — the box is where the reader has to act next.
                 draft = sending
@@ -229,9 +244,8 @@ struct PostCommentsSheet: View {
 
     @Environment(SocialStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    /// Opens with the cursor already in the box: this sheet is raised by the
-    /// comment button, so writing one is what it was opened to do.
-    @State private var focusRequest = 1
+    /// Read the thread first. Tapping the field or Reply opens the keyboard.
+    @State private var focusRequest = 0
 
     var body: some View {
         NavigationStack {

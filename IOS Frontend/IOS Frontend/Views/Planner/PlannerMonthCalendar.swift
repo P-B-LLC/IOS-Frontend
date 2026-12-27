@@ -15,14 +15,13 @@ struct PlannerMonthCalendar: View {
     var additionalItems: [CalendarMonthItem] = []
     var additionalCounts: [String: Int] = [:]
     var onSelectDate: ((Date) -> Void)? = nil
-    var visibilityControls: AnyView? = nil
+    var onMoveMonth: ((Int) -> Void)? = nil
 
     private var calendar: Calendar { Calendar.current }
 
     var body: some View {
         VStack(spacing: 10) {
             monthControls.padding(.horizontal, 12)
-            if let visibilityControls { visibilityControls.padding(.horizontal, 12) }
             weekdayLabels
             VStack(spacing: 4) {
                 ForEach(Array(weeks.enumerated()), id: \.offset) { index, week in
@@ -107,7 +106,10 @@ struct PlannerMonthCalendar: View {
     }
 
     private func stepper(_ symbol: String, label: LocalizedStringKey, offset: Int) -> some View {
-        Button { store.showMonth(offsetBy: offset) } label: {
+        Button {
+            if let onMoveMonth { onMoveMonth(offset) }
+            else { store.showMonth(offsetBy: offset) }
+        } label: {
             Image(systemName: symbol).font(.community(.footnote))
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
@@ -129,7 +131,7 @@ struct PlannerMonthCalendar: View {
         let key = PlannerStore.dateString(date)
         let own = showsOwn ? store.entries(on: date) : []
         let shared = additionalItems.filter { $0.date == key }
-        let previews = CalendarMonthPresentation.previews(own.map(CalendarMonthItem.own) + shared, time: { $0.time })
+        let previews = CalendarMonthPresentation.previews(own.map { CalendarMonthItem.own($0) } + shared, time: { $0.time })
         let overflow = CalendarMonthPresentation.overflow(ownCount: own.count,
             sharedTotal: additionalCounts[key] ?? shared.count, shown: previews.count)
         let inMonth = PlannerStore.isSameMonth(date, store.visibleMonth)

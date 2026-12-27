@@ -110,6 +110,67 @@ actor SocialAPIRepository {
         }
     }
 
+    // Opt in only after regenerating RepbaseAPI from the matching schema.
+    // An older server may lack Discover. Only a first-page 404 may fall back.
+    func discover(after cursor: String? = nil) async throws -> FeedPage {
+#if RYTIVO_DISCOVERY_API
+        guard SocialFeedExperience.server().discoveryV2 == true else {
+            guard cursor == nil else { throw APIServiceError.undocumentedStatus(404) }
+            return FeedPage(posts: try await allPosts(fromFollowing: false), nextCursor: nil)
+        }
+        let output = try await client.socialDiscoverList(
+            query: .init(attachments: SocialFeedExperience.isEnabled ? .summary : nil, cursor: cursor)
+        )
+        switch output {
+        case .ok(let response):
+            let body = try response.body.json
+            return FeedPage(
+                posts: body.results.map(Self.post(from:)),
+                nextCursor: try nextCursor(body.next)
+            )
+        case .undocumented(let statusCode, _):
+            if statusCode == 404 && cursor == nil {
+                let posts = try await allPosts(fromFollowing: false)
+                return FeedPage(posts: posts, nextCursor: nil)
+            }
+            throw APIServiceError.undocumentedStatus(statusCode)
+        }
+#else
+        return FeedPage(posts: try await allPosts(fromFollowing: false), nextCursor: nil)
+#endif
+    }
+
+    func savedMedia(after cursor: String?) async throws -> FeedPage {
+#if RYTIVO_DISCOVERY_API
+        switch try await client.socialBookmarksList(query: .init(cursor: cursor)) {
+        case .ok(let response):
+            let body = try response.body.json
+            return FeedPage(posts: body.results.map(Self.post(from:)), nextCursor: try nextCursor(body.next))
+        case .undocumented(let code, _):
+            throw APIServiceError.undocumentedStatus(code)
+        }
+#else
+        throw APIServiceError.undocumentedStatus(404)
+#endif
+    }
+
+    func setBookmark(_ value: Bool, postID: Int) async throws {
+#if RYTIVO_DISCOVERY_API
+        if value {
+            switch try await client.socialBookmarksPut(path: .init(id: postID)) {
+            case .noContent: return
+            case .undocumented(let code, _): throw APIServiceError.undocumentedStatus(code)
+            }
+        }
+        switch try await client.socialBookmarksDestroy(path: .init(id: postID)) {
+        case .noContent: return
+        case .undocumented(let code, _): throw APIServiceError.undocumentedStatus(code)
+        }
+#else
+        throw APIServiceError.undocumentedStatus(404)
+#endif
+    }
+
     /// What was on screen in For You, and for how long. At most fifty per
     /// call -- the tracker batches them -- and posts the reader can no longer
     /// see are ignored by the server rather than refused, so a batch never
@@ -156,7 +217,9 @@ actor SocialAPIRepository {
                         activeDwellMs: summary.activeDwellMilliseconds,
                         playbackMs: summary.playbackMilliseconds,
                         coverageMs: summary.coverageMilliseconds,
-                        rewatchMs: summary.rewatchMilliseconds,
+                        // Native loops and user replays share the same raw
+                        // counter. Omit ambiguous repeat evidence on the wire.
+                        rewatchMs: nil,
                         playbackFailed: summary.playbackFailed,
                         attachmentOpened: summary.attachmentOpened,
                         attachmentReadMs: summary.attachmentReadMilliseconds
@@ -242,13 +305,18 @@ actor SocialAPIRepository {
         switch try await client.socialFeaturesRetrieve() {
         case .ok(let response):
             let payload = try response.body.json
-            return SocialFeatures(
+            var flags = SocialFeatures(
                 newFeed: payload.newFeed ?? false,
                 autoplay: payload.autoplay ?? false,
                 measurement: payload.measurementV2 ?? false,
                 sounds: payload.sounds ?? false,
                 takes: payload.takes ?? false
             )
+#if RYTIVO_DISCOVERY_API
+            flags.discoveryV2 = payload.discoveryV2
+            flags.privateBookmarks = payload.privateBookmarks
+#endif
+            return flags
         case .undocumented(let statusCode, _):
             throw APIServiceError.undocumentedStatus(statusCode)
         }
@@ -606,6 +674,7 @@ actor SocialAPIRepository {
         case .created(let response):
             let result = try response.body.json
             return SavedWorkoutOutcome(
+                workoutID: result.workout,
                 name: result.name,
                 exerciseCount: result.exerciseCount,
                 wasRenamed: result.renamed
@@ -615,13 +684,14 @@ actor SocialAPIRepository {
         case .ok(let response):
             let result = try response.body.json
             return SavedWorkoutOutcome(
+                workoutID: result.workout,
                 name: result.name,
                 exerciseCount: result.exerciseCount,
                 wasRenamed: result.renamed,
                 wasAlreadySaved: true
             )
-        case .undocumented(let statusCode, _):
-            throw APIServiceError.undocumentedStatus(statusCode)
+        case .undocumented(let statusCode, let payload):
+            throw await RepbaseAPIHTTPError.decode(statusCode: statusCode, payload: payload, unlabeled: ["post"])
         }
     }
 
@@ -639,6 +709,7 @@ actor SocialAPIRepository {
         case .created(let response):
             let result = try response.body.json
             return SavedMealOutcome(
+                mealID: result.meal,
                 name: result.name,
                 itemCount: result.itemCount,
                 wasRenamed: result.renamed
@@ -647,6 +718,7 @@ actor SocialAPIRepository {
         case .ok(let response):
             let result = try response.body.json
             return SavedMealOutcome(
+                mealID: result.meal,
                 name: result.name,
                 itemCount: result.itemCount,
                 wasRenamed: result.renamed,
@@ -1076,7 +1148,7 @@ actor SocialAPIRepository {
     }
 
     private static func post(from payload: Components.Schemas.Post) -> FeedPost {
-        FeedPost(
+        var value = FeedPost(
             id: payload.id,
             author: author(from: payload.author.value1),
             kind: PostKind(payload.kind),
@@ -1119,6 +1191,10 @@ actor SocialAPIRepository {
             viewerHasTried: payload.viewerHasTried ?? false,
             sound: (payload.sound?.value1).map(sound)
         )
+#if RYTIVO_DISCOVERY_API
+        value.viewerBookmarked = payload.viewerBookmarked == true
+#endif
+        return value
     }
 
     /// A For You post: the same card as any other, plus why it is there.
@@ -1127,7 +1203,7 @@ actor SocialAPIRepository {
     /// same as `Post` with `recommendation` beside them, so it is mapped here
     /// rather than squeezed through the other.
     private static func post(from payload: Components.Schemas.ForYouPost) -> FeedPost {
-        FeedPost(
+        var value = FeedPost(
             id: payload.id,
             author: author(from: payload.author.value1),
             kind: PostKind(payload.kind),
@@ -1166,6 +1242,10 @@ actor SocialAPIRepository {
             viewerHasTried: payload.viewerHasTried ?? false,
             sound: (payload.sound?.value1).map(sound)
         )
+#if RYTIVO_DISCOVERY_API
+        value.viewerBookmarked = payload.viewerBookmarked == true
+#endif
+        return value
     }
 
     private static func preferences(
@@ -1311,6 +1391,7 @@ actor SocialAPIRepository {
             workoutType: payload.workoutType,
             performedAt: payload.performedAt,
             durationSeconds: payload.durationSeconds,
+            activity: payload.activity,
             exerciseCount: payload.exerciseCount,
             totalSetCount: payload.totalSetCount,
             totalVolumeKg: payload.totalVolumeKg.flatMap { Decimal(string: $0) },
@@ -1418,5 +1499,62 @@ actor SocialAPIRepository {
     private static func effectivePort(_ url: URL) -> Int? {
         if let port = url.port { return port }
         return url.scheme?.lowercased() == "https" ? 443 : 80
+    }
+}
+
+// MARK: Private messages
+
+extension SocialAPIRepository {
+    private func line(_ dto: Components.Schemas.ChatLine) -> ChatMessage {
+        ChatMessage(id: dto.id, senderID: dto.senderId, body: dto.body, createdAt: dto.createdAt)
+    }
+
+    func inbox(before: Int?) async throws -> ChatBatch<ChatConversation> {
+        switch try await client.directInbox(query: .init(before: before.map { Int64($0) })) {
+        case .ok(let response):
+            let page = try response.body.json
+            return ChatBatch(items: page.results.map { entry in
+                ChatConversation(peer: PostAuthor(id: entry.peerId, username: entry.username, firstName: "", lastName: ""),
+                                 latest: line(entry.latest), unread: entry.unread)
+            }, hasMore: page.hasMore)
+        case .undocumented(let code, _):
+            throw APIServiceError.undocumentedStatus(code)
+        }
+    }
+
+    func history(peer: Int, before: Int? = nil, after: Int? = nil) async throws -> ChatBatch<ChatMessage> {
+        switch try await client.directHistory(
+            path: .init(peerId: peer),
+            query: .init(after: after.map { Int64($0) }, before: before.map { Int64($0) })
+        ) {
+        case .ok(let response):
+            let page = try response.body.json
+            return ChatBatch(items: page.results.map(line), hasMore: page.hasMore)
+        case .undocumented(let code, _):
+            throw APIServiceError.undocumentedStatus(code)
+        }
+    }
+
+    func sendMessage(peer: Int, text: String, key: UUID) async throws -> ChatMessage {
+        switch try await client.directSend(path: .init(peerId: peer), body: .json(.init(clientId: key.uuidString, body: text))) {
+        case .created(let response):
+            return line(try response.body.json)
+        case .undocumented(let code, _):
+            throw APIServiceError.undocumentedStatus(code)
+        }
+    }
+
+    func readMessages(peer: Int, through: Int) async throws {
+        switch try await client.directRead(path: .init(peerId: peer), body: .json(.init(through: Int64(through)))) {
+        case .noContent: return
+        case .undocumented(let code, _): throw APIServiceError.undocumentedStatus(code)
+        }
+    }
+
+    func reportMessage(id: Int) async throws {
+        switch try await client.directReport(path: .init(messageId: id)) {
+        case .noContent: return
+        case .undocumented(let code, _): throw APIServiceError.undocumentedStatus(code)
+        }
     }
 }

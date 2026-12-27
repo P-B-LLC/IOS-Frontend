@@ -52,3 +52,45 @@ nonisolated struct CommentDraft: Equatable, Hashable, Sendable {
         replyingTo = nil
     }
 }
+
+nonisolated struct ChatBatch<Item: Sendable>: Sendable {
+    let items: [Item]
+    let hasMore: Bool
+}
+
+nonisolated struct ChatConversation: Identifiable, Sendable {
+    let peer: PostAuthor
+    let latest: ChatMessage
+    let unread: Bool
+    var id: Int { peer.id }
+}
+
+nonisolated struct ChatMessage: Identifiable, Equatable, Sendable {
+    let id: Int
+    let senderID: Int
+    let body: String
+    let createdAt: Date
+}
+
+/// Keep the incremental read cursor separate from messages returned by
+/// sends. A reply may arrive between the previous read and a send response.
+nonisolated struct ChatTimeline: Sendable {
+    private(set) var messages: [ChatMessage] = []
+    private(set) var newestReadID: Int?
+    private(set) var hasOlder = false
+
+    mutating func receive(_ batch: ChatBatch<ChatMessage>, older: Bool) {
+        if older || newestReadID == nil { hasOlder = batch.hasMore }
+        if !older, let latest = batch.items.map(\.id).max() {
+            newestReadID = max(newestReadID ?? 0, latest)
+        }
+        merge(batch.items)
+    }
+
+    mutating func merge(_ incoming: [ChatMessage]) {
+        guard !incoming.isEmpty else { return }
+        var known = Set(messages.map(\.id))
+        messages.append(contentsOf: incoming.filter { known.insert($0.id).inserted })
+        messages.sort { $0.id < $1.id }
+    }
+}

@@ -3,8 +3,21 @@ import SwiftUI
 /// Account-owned workout summaries, never a claim about OS read permission.
 struct ConnectedAppsView: View {
     @Environment(ActivityStore.self) private var activity
+    @Environment(GoogleCalendarStore.self) private var google: GoogleCalendarStore?
 
     var body: some View {
+        #if DEBUG && RYTIVO_CALENDAR_LAB
+        if CalendarSandboxLaunch.enabled {
+            CalendarSandboxConnectedApps()
+        } else {
+            originalApps
+        }
+        #else
+        originalApps
+        #endif
+    }
+
+    private var originalApps: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 RepbaseScreenHeader(
@@ -12,6 +25,7 @@ struct ConnectedAppsView: View {
                     title: "Your effort. All here.",
                     detail: "Bring your watch workouts into Rytivo, without logging them twice."
                 )
+                if google?.configured == true { GoogleCalendarSettingsLink() }
                 NavigationLink { AppleHealthConnectionView() } label: {
                     providerCard("Apple Watch & Health", symbol: "applewatch", detail: "Steps, workouts and heart rate", status: activity.healthSyncEnabled ? "Sync enabled" : "Set up")
                 }

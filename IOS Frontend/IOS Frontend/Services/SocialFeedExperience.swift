@@ -18,6 +18,9 @@ nonisolated struct SocialFeatures: Codable, Equatable, Sendable {
     var measurement = false
     var sounds = false
     var takes = false
+    // Optional for cached answers written by an earlier version.
+    var discoveryV2: Bool? = nil
+    var privateBookmarks: Bool? = nil
 
     static let off = SocialFeatures()
 }
@@ -72,6 +75,15 @@ nonisolated enum SocialFeedExperience {
 
     static func isEnabled(_ defaults: UserDefaults = .standard, now: Date = Date()) -> Bool {
         if let override = defaults.object(forKey: enabledKey) as? Bool { return override }
+        // simctl and Xcode can deliver -social.newFeed YES as an argument
+        // string. An unrecognized value must still defer to the server.
+        if let argument = defaults.string(forKey: enabledKey) {
+            switch argument.lowercased() {
+            case "yes", "true", "1": return true
+            case "no", "false", "0": return false
+            default: break
+            }
+        }
         return server(defaults, now: now).newFeed
     }
 

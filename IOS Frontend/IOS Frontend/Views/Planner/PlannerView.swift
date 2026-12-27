@@ -12,6 +12,7 @@ struct PlannerView: View {
     @Environment(PlannerStore.self) private var store
     @Environment(WorkoutStore.self) private var workoutStore
     @Environment(CycleStore.self) private var cycleStore
+    @Environment(GoogleCalendarStore.self) private var google: GoogleCalendarStore?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -27,8 +28,14 @@ struct PlannerView: View {
     var sharedMonthCounts: [String: Int] = [:]
     var sharedDayItems: [CalendarMonthItem] = []
     var sharedIsLoading = false
+    var sharedReadFailed = false
+    var hasHiddenCalendars = false
+    var onOpenCalendars: (() -> Void)? = nil
     var calendarControls: AnyView? = nil
+    var invitationPreview: AnyView? = nil
     var onSelectShared: ((CalendarMonthItem) -> Void)? = nil
+    var googleItems: [GoogleCalendarProjection] = []
+    var onSelectGoogle: ((GoogleCalendarProjection.Key) -> Void)? = nil
 
     @State private var editor: PlannerEntryEditorView.Mode?
     @State private var categoryFilter: PlannerCategory?
@@ -38,7 +45,12 @@ struct PlannerView: View {
     @State private var completionPulse = false
     @State private var completionMessage: String?
     @State private var feedbackTask: Task<Void, Never>?
-    @State private var showsBackToMonth = false
+    @State private var monthOpen = false
+    @State private var earlierOpen = false
+    @State private var hoursOpen = false
+    @State private var initialTime: Date?
+    @State private var savedKey: String?
+    @State private var revealRevision = 0
 
     var body: some View {
         let timeOfDay = HomeTimeOfDay.current
@@ -64,6 +76,20 @@ struct PlannerView: View {
                 },
                 onDeleted: { entry, endsRepeat in
                     store.delete(entry, endsRepeat: endsRepeat)
+                },
+                initialTime: initialTime,
+                onCommitted: { saved in
+                    guard let date = saved.dayValue else { return }
+                    categoryFilter = nil
+                    monthOpen = false
+                    hoursOpen = false
+                    store.select(date)
+                    earlierOpen = CalendarAgendaTiming.classify(
+                        time: saved.time, duration: saved.durationMinutes, timezone: saved.schedulingTimezone,
+                        day: date, now: Date()
+                    ) == .earlier
+                    savedKey = CalendarMonthItem.own(saved).id
+                    revealRevision += 1
                 }
             )
         }
@@ -73,6 +99,8 @@ struct PlannerView: View {
         // Selecting another day can only narrow what is on screen; a filter
         // left over from yesterday would read as an empty day.
         .onChange(of: store.selectedDate) {
+            if savedKey == nil { earlierOpen = false }
+            hoursOpen = false
             categoryFilter = nil
         }
         .onChange(of: store.latestCompletionEvent) { _, event in
@@ -87,64 +115,58 @@ struct PlannerView: View {
     }
 
     private func plannerContent(timeOfDay: HomeTimeOfDay, timelineHeight: CGFloat) -> some View {
-        ScrollViewReader { reader in
+        let previews = sharedMonthItems + googleItems.map(\.item)
+        let totals = additionalMonthCounts
+        return ScrollViewReader { reader in
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if let error = store.persistenceError {
-                        errorCard(error, timeOfDay: timeOfDay).padding(.horizontal, 24)
-                    }
-                    PlannerMonthCalendar(clearedDate: clearedDate, completionPulse: completionPulse,
-                        showsOwn: showsOwnPlans,
-                        additionalItems: sharedMonthItems, additionalCounts: sharedMonthCounts,
-                        onSelectDate: { date in
-                            store.select(date)
-                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
-                                reader.scrollTo("planner.day", anchor: .top)
-                            }
-                        }, visibilityControls: calendarControls)
-                        .padding(.horizontal, 12)
+                VStack(alignment: .leading, spacing: 14) {
+                    PlannerWeekHeader(monthOpen: $monthOpen, showsOwn: showsOwnPlans,
+                                      shared: previews, sharedCounts: totals,
+                                      clearedDate: clearedDate, completionPulse: completionPulse)
                         .id("planner.month")
-                    VStack(alignment: .leading, spacing: 20) {
-                        Divider()
-                        if showsBackToMonth { Button {
-                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
+                    if monthOpen {
+                        PlannerMonthCalendar(clearedDate: clearedDate, completionPulse: completionPulse,
+                            showsOwn: showsOwnPlans,
+                            additionalItems: previews, additionalCounts: totals,
+                            onSelectDate: { date in
+                                store.select(date)
+                                monthOpen = false
                                 reader.scrollTo("planner.month", anchor: .top)
-                            }
-                        } label: {
-                            HStack {
-                                Text("Back to month")
-                                Spacer()
-                                Image(systemName: "calendar").accessibilityHidden(true)
-                            }
-                            .font(.community(.subheadline))
-                            .foregroundStyle(CalendarMonthStyle.ink)
-                            .padding(.horizontal, 18).frame(minHeight: 44)
-                            .background(CalendarMonthStyle.surface, in: Capsule())
-                            .overlay { Capsule().strokeBorder(CalendarMonthStyle.border, lineWidth: 0.75) }
-                            .contentShape(Capsule())
-                        }
-                        .buttonStyle(RepbaseTactilePressStyle())
-                        .accessibilityIdentifier("planner.backToMonth")
-                        }
+                            }, onMoveMonth: { offset in
+                                if let date = Calendar.current.date(byAdding: .month, value: offset, to: store.selectedDate) {
+                                    store.select(date)
+                                }
+                            })
+                            .padding(.horizontal, 12)
+                    }
+                    VStack(alignment: .leading, spacing: 14) {
+                        addButtons
+                        if let error = store.persistenceError { errorCard(error, timeOfDay: timeOfDay) }
                         daySection(timeOfDay: timeOfDay, timelineHeight: timelineHeight)
                         if showsOwnPlans { otherDaysSection(timeOfDay: timeOfDay) }
                     }
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, 20)
                     .id("planner.day")
                 }
-                .padding(.top, 8)
                 .padding(.bottom, RepbaseDesign.bottomBarClearance)
             }
-            .background(CalendarMonthStyle.surface)
-            .safeAreaInset(edge: .top, spacing: 0) { persistentHeader(timeOfDay: timeOfDay) }
+            .background(CalendarAgendaStyle.canvas)
+            .safeAreaInset(edge: .top, spacing: 0) { persistentHeader(reader: reader) }
             .scrollIndicators(.hidden)
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentOffset.y > 180
-            } action: { _, isPastMonth in
-                showsBackToMonth = isPastMonth
+            .onChange(of: store.selectedDate) {
+                if savedKey == nil { reader.scrollTo("planner.month", anchor: .top) }
+            }
+            .task(id: store.isLoading ? nil : revealRevision) {
+                guard !store.isLoading, let key = savedKey else { return }
+                await Task.yield()
+                guard !Task.isCancelled, savedKey == key else { return }
+                reader.scrollTo("planner.day", anchor: .top)
+                reader.scrollTo(key, anchor: .center)
+                savedKey = nil
             }
             #if DEBUG
             .task {
+                if ProcessInfo.processInfo.environment["REPBASE_PLANNER_MONTH"] == "1" { monthOpen = true }
                 if ProcessInfo.processInfo.environment["REPBASE_PLANNER_DAY"] == "1" {
                     reader.scrollTo("planner.day", anchor: .top)
                 }
@@ -153,77 +175,86 @@ struct PlannerView: View {
         }
     }
 
-    private func persistentHeader(timeOfDay: HomeTimeOfDay) -> some View {
-        VStack(spacing: 10) {
-            HStack {
-                if showsBackButton {
-                    Button { dismiss() } label: {
-                        Image(systemName: "chevron.backward").frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Back")
-                }
-                RytivoBrandLockup(size: 24)
-                Spacer()
-                Text("Calendar").font(.community(size: 24, weight: .bold))
+    private func persistentHeader(reader: ScrollViewProxy) -> some View {
+        HStack(spacing: 0) {
+            if showsBackButton {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.backward").frame(width: 44, height: 44)
+                }.accessibilityLabel("Back")
             }
-            addButtons(timeOfDay: timeOfDay)
+            if Calendar.current.isDateInToday(store.selectedDate) {
+                RytivoBrandLockup(size: 24)
+            } else {
+                Button("Today") {
+                    store.showToday()
+                    monthOpen = false
+                    reader.scrollTo("planner.month", anchor: .top)
+                }
+                .buttonStyle(CalendarAgendaButton())
+                .accessibilityIdentifier("planner.today")
+            }
+            Spacer(minLength: 0)
+            if !monthOpen {
+                weekArrow(-1, label: "Previous week")
+                weekArrow(1, label: "Next week")
+            }
+            calendarControls
         }
-        .foregroundStyle(CalendarMonthStyle.ink)
-        .padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 6)
-        .background(HomeSunriseStyle.backdrop.ignoresSafeArea(edges: .top))
+        .foregroundStyle(CalendarAgendaStyle.ink)
+        .padding(.horizontal, 16).padding(.vertical, 6)
+        .background(CalendarAgendaStyle.peach.ignoresSafeArea(edges: .top))
+    }
+
+    private func weekArrow(_ offset: Int, label: LocalizedStringKey) -> some View {
+        Button {
+            if let date = PlannerCalendarPolicy.movingWeeks(offset, from: store.selectedDate) {
+                store.select(date)
+            }
+        } label: {
+            Image(systemName: offset < 0 ? "chevron.backward" : "chevron.forward")
+                .font(.community(.footnote, weight: .bold))
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel(Text(label))
+        .buttonStyle(.plain)
     }
 
     // MARK: - Adding
 
-    private func addButtons(timeOfDay: HomeTimeOfDay) -> some View {
+    private var addButtons: some View {
         HStack(spacing: 10) {
-            addButton(
-                "Add Task",
-                systemImage: "plus",
-                kind: .task,
-                primary: true,
-                timeOfDay: timeOfDay
-            )
-            addButton(
-                "Add Event",
-                systemImage: "plus",
-                kind: .event,
-                primary: false,
-                timeOfDay: timeOfDay
-            )
+            Button {
+                initialTime = nil
+                editor = .create(.event, store.selectedDate)
+            } label: { Label("Add Event", systemImage: "plus") }
+            .buttonStyle(CalendarAgendaButton(primary: true, fill: true))
+            .accessibilityIdentifier("planner.addEvent")
+            Button("Add Task") {
+                initialTime = nil
+                editor = .create(.task, store.selectedDate)
+            }
+            .buttonStyle(CalendarAgendaButton(soft: true, fill: true))
+            .accessibilityIdentifier("planner.addTask")
         }
-    }
-
-    private func addButton(
-        _ title: LocalizedStringKey,
-        systemImage: String,
-        kind: PlannerKind,
-        primary: Bool,
-        timeOfDay: HomeTimeOfDay
-    ) -> some View {
-        Button {
-            // The day picked on the calendar is carried into the editor, so a
-            // task planned for a Thursday is not silently filed under today.
-            editor = .create(kind, store.selectedDate)
-        } label: {
-            Label(title, systemImage: systemImage)
-                .font(.community(.footnote, weight: .semibold))
-                .foregroundStyle(primary ? timeOfDay.onPrimaryAction : timeOfDay.canvasPrimaryText)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(
-                    primary ? timeOfDay.primaryActionSurface : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 14)
-                )
-                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(primary ? Color.clear : CalendarMonthStyle.border) }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
         .disabled(!store.isEditingEnabled || store.isLoading)
-        .opacity(store.isEditingEnabled ? 1 : 0.5)
+        .opacity(store.isEditingEnabled && !store.isLoading ? 1 : 0.5)
     }
 
     // MARK: - The day
+
+    /// Sharing supplies authoritative counts even where it returned only two
+    /// previews. Add the private day slices once, solely for the visible grid.
+    private var additionalMonthCounts: [String: Int] {
+        var counts = Dictionary(grouping: sharedMonthItems, by: \.date).mapValues(\.count)
+        counts.merge(sharedMonthCounts) { _, total in total }
+        for event in googleItems { counts[event.key.day, default: 0] += 1 }
+        return counts
+    }
+
+    private var googleReadPendingOrFailed: Bool {
+        guard let google, google.configured else { return false }
+        return google.readIncomplete || google.issue != nil || google.isLoading
+    }
 
     /// Context for this day, not a separate destination below its task list.
     @ViewBuilder
@@ -253,94 +284,103 @@ struct PlannerView: View {
     }
 
     private func daySection(timeOfDay: HomeTimeOfDay, timelineHeight: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top) {
-                    dayHeading(timeOfDay: timeOfDay)
-                    Spacer(minLength: 12)
-                    categoryMenu(timeOfDay: timeOfDay)
+        let day = store.selectedDate
+        let own = dayAgenda
+        let date = PlannerStore.dateString(day)
+        let others = filteredSharedDayItems.filter { $0.date == date }
+        let provider = categoryFilter == nil ? googleItems.filter { $0.key.day == date } : []
+        return VStack(alignment: .leading, spacing: 12) {
+            if hasHiddenCalendars, let onOpenCalendars {
+                Button(action: onOpenCalendars) {
+                    Label("Some calendars are hidden", systemImage: "eye.slash")
+                        .font(.community(.footnote, weight: .semibold))
+                        .frame(minHeight: 44)
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    dayHeading(timeOfDay: timeOfDay)
-                    categoryMenu(timeOfDay: timeOfDay)
-                }
+                .tint(CalendarAgendaStyle.subtle)
+                .accessibilityIdentifier("planner.hiddenCalendars")
             }
-            if showsOwnPlans { rotationStrip(timeOfDay: timeOfDay) }
             if let reason = store.editingBlockedReason {
-                Text(reason)
-                    .font(.community(.footnote))
-                    .foregroundStyle(timeOfDay.canvasSecondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(reason).font(.community(.footnote)).foregroundStyle(CalendarAgendaStyle.subtle)
             }
-
-            HStack(spacing: 5) {
-                Image(systemName: "arrow.up.arrow.down")
-                Text("Scroll through the hours")
+            if store.isLoading || sharedIsLoading {
+                ProgressView("Loading your day…").font(.community(.footnote))
             }
-            .font(.community(.caption))
-            .foregroundStyle(timeOfDay.canvasSecondaryText)
-
-            PlannerDaySchedule(
-                entries: store.isLoading ? [] : dayAgenda.filter { PlannerHourAgenda.hour(from: $0.time) != nil },
-                onSelect: { editor = .edit($0) },
-                onOpenWorkout: { openingDay = $0 },
-                additionalItems: filteredSharedDayItems,
-                additionalIsLoading: sharedIsLoading,
-                onSelectShared: onSelectShared
-            )
-            .frame(height: timelineHeight)
-
+            if google?.configured == true { GoogleCalendarStatusView() }
             if !store.isLoading {
-                agendaGroup("Anytime", entries: dayAgenda.filter { PlannerHourAgenda.hour(from: $0.time) == nil }, timeOfDay: timeOfDay)
-                if dayAgenda.allSatisfy({ PlannerHourAgenda.hour(from: $0.time) != nil }),
-                   filteredSharedDayItems.contains(where: {
-                       $0.date == PlannerStore.dateString(store.selectedDate) && PlannerHourAgenda.hour(from: $0.time) == nil
-                   }) {
-                    Text("Anytime").font(.community(.footnote, weight: .semibold))
-                        .foregroundStyle(CalendarMonthStyle.secondary)
-                }
-                ForEach(filteredSharedDayItems.filter {
-                    $0.date == PlannerStore.dateString(store.selectedDate) && PlannerHourAgenda.hour(from: $0.time) == nil
-                }) { item in
-                    CalendarSharedItemRow(item: item, onSelect: onSelectShared)
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    PlannerAccountAgenda(
+                        day: day, now: context.date, entries: own, shared: others, next: { nextPlan },
+                        offerEmptyState: CalendarMonthPresentation.canShowFreeDay(
+                            hasHiddenCalendars: hasHiddenCalendars || !showsOwnPlans, filtered: categoryFilter != nil,
+                            loading: sharedIsLoading,
+                            readFailed: sharedReadFailed || store.persistenceError != nil || googleReadPendingOrFailed
+                        ),
+                        invitation: invitationPreview, earlierOpen: $earlierOpen,
+                        onEdit: { editor = .edit($0) }, onOpenWorkout: { openingDay = $0 },
+                        onSelectShared: onSelectShared,
+                        googleItems: provider, onSelectGoogle: onSelectGoogle
+                    )
                 }
                 if categoryFilter != nil {
                     Button("Clear filters") { categoryFilter = nil }
                         .font(.community(.footnote, weight: .semibold))
-                        .frame(minHeight: 44)
-                        .tint(PlannerStyle.accentText)
+                        .frame(minHeight: 44).tint(PlannerStyle.accentText)
                 }
                 if openTasks.isEmpty, !completedTasks.isEmpty {
                     Label(categoryFilter == nil ? "All tasks done. A little room to breathe." : "All tasks in this category are done.", systemImage: "checkmark.circle.fill")
-                        .font(.community(.subheadline))
-                        .foregroundStyle(PlannerStyle.success)
-                        .padding(.vertical, 8)
+                        .font(.community(.subheadline)).foregroundStyle(PlannerStyle.success)
+                } else if !completedTasks.isEmpty {
+                    Text("\(completedTasks.count) of \(completedTasks.count + openTasks.count) tasks done")
+                        .font(.community(.footnote)).foregroundStyle(CalendarAgendaStyle.subtle)
                 }
             }
+            HStack {
+                Button { hoursOpen.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: hoursOpen ? "chevron.down" : "chevron.forward")
+                        Text("Choose a time")
+                    }
+                    .font(.community(.footnote, weight: .semibold))
+                    .foregroundStyle(CalendarAgendaStyle.subtle)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("planner.chooseTime")
+                Spacer(minLength: 0)
+                categoryMenu(timeOfDay: timeOfDay)
+            }
+            if hoursOpen {
+                PlannerDaySchedule(
+                    entries: store.isLoading ? [] : own, onSelect: { editor = .edit($0) },
+                    onOpenWorkout: { openingDay = $0 }, additionalItems: others,
+                    additionalIsLoading: sharedIsLoading, onSelectShared: onSelectShared,
+                    onChooseTime: { time in
+                        initialTime = time
+                        editor = .create(.event, day)
+                    },
+                    googleItems: provider, onSelectGoogle: onSelectGoogle
+                ).frame(height: timelineHeight)
+            }
+            if showsOwnPlans { rotationStrip(timeOfDay: timeOfDay) }
         }
     }
 
-    private func dayHeading(timeOfDay: HomeTimeOfDay) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("Your day")
-                .font(.community(size: 24, weight: .bold))
-                .foregroundStyle(timeOfDay.canvasPrimaryText)
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(store.selectedDate.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().locale(.app)))
-                if !store.isLoading, showsOwnPlans {
-                    Text("·")
-                    let tasks = filtered.filter { $0.kind == .task }
-                    if !tasks.isEmpty {
-                        Text("\(completedTasks.count) of \(tasks.count) tasks done")
-                    } else {
-                        Text("\(tasks.count) tasks · \(filtered.filter { $0.kind == .event }.count) events")
-                    }
-                }
-            }
-            .font(.community(.footnote, weight: .semibold))
-            .foregroundStyle(CalendarMonthStyle.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+    /// Look ahead only inside the snapshots already returned to this account.
+    private var nextPlan: CalendarMonthItem? {
+        guard showsOwnPlans, categoryFilter == nil else { return nil }
+        let key = PlannerStore.dateString(store.selectedDate)
+        // Only suggest dates with a loaded snapshot. Home and Upcoming
+        // can contain dates after a gap when browsing a different month.
+        let ownDay = store.entriesByDate.keys.filter { date in
+            date > key && store.entriesByDate[date]?.contains { !$0.isComplete && $0.time != nil } == true
+        }.min()
+        var candidates = sharedMonthItems.filter { !$0.isComplete && $0.date > key && $0.time != nil }
+        for event in googleItems where !event.continues && event.key.day > key && event.item.time != nil {
+            candidates.append(event.item)
         }
+        if let ownDay, let plans = store.entriesByDate[ownDay] {
+            for entry in plans where !entry.isComplete && entry.time != nil { candidates.append(.own(entry)) }
+        }
+        return candidates.min { ($0.date, $0.time ?? "") < ($1.date, $1.time ?? "") }
     }
 
     @ViewBuilder
@@ -371,30 +411,11 @@ struct PlannerView: View {
         }
     }
 
-    @ViewBuilder
-    private func agendaGroup(_ title: LocalizedStringKey, entries: [PlannerEntry], timeOfDay: HomeTimeOfDay) -> some View {
-        if !entries.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title)
-                    .font(.community(.footnote, weight: .semibold))
-                    .foregroundStyle(timeOfDay.canvasSecondaryText)
-                LazyVStack(spacing: 8) {
-                    ForEach(entries) { entry in agendaRow(entry) }
-                }
-            }
-        }
-    }
-
     private var openTasks: [PlannerEntry] { filtered.filter { $0.kind == .task && !$0.isComplete } }
     private var completedTasks: [PlannerEntry] { filtered.filter { $0.kind == .task && $0.isComplete } }
     /// Completion changes the row's checkmark, not its place in the day.
     private var dayAgenda: [PlannerEntry] {
         PlannerAgendaOrder.ordered(filtered, time: { $0.time })
-    }
-
-    private func agendaRow(_ entry: PlannerEntry) -> some View {
-        PlannerEntryRow(entry: entry, onEdit: { editor = .edit(entry) },
-                        onOpenWorkout: { openingDay = $0 })
     }
 
     /// The day on screen, when every task on it is actually done.
@@ -601,6 +622,7 @@ struct PlannerEntryRow: View {
     var showsDate: Bool = false
     let onEdit: () -> Void
     var onOpenWorkout: ((Weekday) -> Void)?
+    var inAgenda = false
 
     @State private var confirming: PlannerEntry?
     // Open while there is unfinished work in it: a checklist you are partway
@@ -631,16 +653,17 @@ struct PlannerEntryRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 8)
-        .frame(minHeight: 74)
-        .background(CalendarMonthStyle.surface, in: RoundedRectangle(cornerRadius: 16))
+        .padding(.vertical, inAgenda ? 0 : 8)
+        .padding(.leading, inAgenda ? 12 : 8)
+        .padding(.trailing, inAgenda ? 0 : 8)
+        .frame(minHeight: inAgenda ? 52 : 74)
+        .background(inAgenda ? Color.clear : CalendarMonthStyle.surface, in: RoundedRectangle(cornerRadius: 16))
         .overlay {
             RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(CalendarMonthStyle.border, lineWidth: 0.75)
+                .strokeBorder(inAgenda ? Color.clear : CalendarMonthStyle.border, lineWidth: 0.75)
         }
         .overlay(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 2).fill(entry.displayColor)
+            RoundedRectangle(cornerRadius: 2).fill(inAgenda ? Color.clear : entry.displayColor)
                 .frame(width: 4).padding(.vertical, 12)
                 .allowsHitTesting(false)
         }
@@ -679,7 +702,7 @@ struct PlannerEntryRow: View {
                 derivedMark.frame(width: 44, height: 44)
             } else if entry.isCompletable {
                 completionToggle
-            } else {
+            } else if !inAgenda {
                 categoryBadge.frame(width: 44, height: 44)
             }
 
@@ -746,9 +769,15 @@ struct PlannerEntryRow: View {
         if showsDate, let day = Self.date(from: entry.date) {
             parts.append(day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().locale(.app)))
         }
-        parts.append(entry.displayTimeRange ?? String(localized: "Anytime", bundle: .app, locale: .app))
+        if !inAgenda {
+            parts.append(entry.displayTimeRange ?? String(localized: "Anytime", bundle: .app, locale: .app))
+        }
         parts.append(entry.category.title)
-        if entry.kind == .event { parts.append(String(localized: "Event", bundle: .app, locale: .app)) }
+        if inAgenda, let duration = entry.durationMinutes { parts.append(PlannerDuration.label(duration)) }
+        if inAgenda, let zone = entry.schedulingTimezone, !zone.isEmpty, zone != TimeZone.current.identifier {
+            parts.append(zone)
+        }
+        if !inAgenda && entry.kind == .event { parts.append(String(localized: "Event", bundle: .app, locale: .app)) }
         if let weekdays = entry.repeatWeekdays, !weekdays.isEmpty {
             parts.append(PlannerRepeatWeekday.summary(weekdays))
         } else if let every = entry.repeatIntervalDays { parts.append(Self.repeatLabel(every)) }

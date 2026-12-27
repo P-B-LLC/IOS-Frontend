@@ -17,7 +17,6 @@
 //
 
 import SwiftUI
-import ImageIO
 import UIKit
 
 /// Decoded images, kept for as long as the system will allow.
@@ -72,6 +71,16 @@ final class RemoteImageCache {
         images.object(forKey: Self.key(url, maxPixel) as NSString)
     }
 
+#if DEBUG
+    /// The disconnected simulator uses bundled photos without contacting a server.
+    func socialPreviewPhoto(_ asset: String) -> URL? {
+        guard let image = UIImage(named: asset) else { return nil }
+        let url = URL.temporaryDirectory.appendingPathComponent(asset)
+        images.setObject(image, forKey: Self.key(url, 1100) as NSString, cost: Self.bytes(of: image))
+        return url
+    }
+#endif
+
     func image(for url: URL, maxPixel: CGFloat) async -> UIImage? {
         let generation = self.generation
         let key = Self.key(url, maxPixel)
@@ -85,7 +94,7 @@ final class RemoteImageCache {
         let task = Task<UIImage?, Never> {
             guard let (data, response) = try? await URLSession.shared.data(from: url),
                   (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
-                  let shrunk = await Self.downsample(data, maxPixel: maxPixel) else {
+                  let shrunk = await PhotoDecoding.downsample(data, maxPixel: maxPixel) else {
                 return nil
             }
             return shrunk
@@ -98,37 +107,6 @@ final class RemoteImageCache {
             images.setObject(result, forKey: key as NSString, cost: Self.bytes(of: result))
         }
         return result
-    }
-
-    /// Decodes at the size being drawn rather than the size that was uploaded.
-    ///
-    /// `CGImageSourceCreateThumbnailAtIndex` never builds the full-size bitmap,
-    /// so a four-megabyte photograph costs what a small one costs.
-    ///
-    /// `@concurrent` is what actually keeps this off the main thread, and it
-    /// is doing more work than it looks like. This type is main-actor
-    /// isolated, and an unstructured `Task {}` started inside it inherits
-    /// that isolation -- so the body above ran on the main actor, and this
-    /// function ran there with it. `nonisolated` never moved it: that says
-    /// the work does not *need* the main actor, not that it leaves it. Every
-    /// photo in the feed was therefore decoded on the main thread, which is
-    /// the one thing the comment at the top of this file promises it is not.
-    @concurrent
-    private nonisolated static func downsample(_ data: Data, maxPixel: CGFloat) async -> UIImage? {
-        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else {
-            return nil
-        }
-        let options = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: max(maxPixel, 1),
-        ] as CFDictionary
-        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else {
-            return nil
-        }
-        return UIImage(cgImage: cgImage)
     }
 
     private static func key(_ url: URL, _ maxPixel: CGFloat) -> String {

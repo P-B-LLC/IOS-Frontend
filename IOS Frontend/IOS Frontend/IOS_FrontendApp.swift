@@ -10,13 +10,16 @@ import RepbaseAPI
 import SwiftUI
 import UIKit
 
+#if !DEBUG || !RYTIVO_CALENDAR_LAB
 @main
+#endif
 struct IOS_FrontendApp: App {
     @AppStorage(RepbaseAppearancePreference.storageKey)
     private var appearanceRawValue = RepbaseAppearancePreference.light.rawValue
 
     @State private var authentication: AuthenticationStore
     @State private var workoutStore: WorkoutStore
+    @State private var googleCalendar = GoogleCalendarStore(connection: GoogleCalendarOAuth())
     @State private var plannerStore: PlannerStore
     #if DEBUG
     @State private var calendarSharingStore = ProcessInfo.processInfo
@@ -140,6 +143,8 @@ struct IOS_FrontendApp: App {
                 .environment(authentication)
                 .environment(workoutStore)
                 .environment(plannerStore)
+                .environment(googleCalendar)
+                .onOpenURL { googleCalendar.handleRedirect($0) }
                 .environment(calendarSharingStore)
                 .environment(\.calendarSharing, calendarSharingStore)
                 .environment(foodTrackingStore)
@@ -229,6 +234,7 @@ private struct AppRootView: View {
     @Environment(AuthenticationStore.self) private var authentication
     @Environment(WorkoutStore.self) private var workoutStore
     @Environment(PlannerStore.self) private var plannerStore
+    @Environment(GoogleCalendarStore.self) private var googleCalendar
     @Environment(CalendarSharingStore.self) private var calendarSharingStore
     @Environment(FoodTrackingStore.self) private var foodTrackingStore
     @Environment(SocialProfileStore.self) private var socialProfileStore
@@ -313,6 +319,12 @@ private struct AppRootView: View {
                 // on, a repost, and a thread with a reply in it.
                 NavigationStack {
                     switch ProcessInfo.processInfo.environment["REPBASE_SOCIAL_PREVIEW"] {
+                    case "compose", "compose-photo", "compose-video":
+                        PostComposerView()
+                    case "messages":
+                        DirectInboxView()
+                    case "comments":
+                        PostCommentsSheet(postID: 1, timeOfDay: HomeTimeOfDay.current)
                     case "detail":
                         PostDetailView(postID: 1)
                     case "report":
@@ -710,6 +722,7 @@ private struct AppRootView: View {
 #endif
             authentication.onSessionEnded = { clearAccountState() }
             authentication.onAccountDeleted = { ownerID in
+                googleCalendar.deleteAccount(ownerID, origin: authentication.configuration.serverURL.absoluteString)
                 activityStore.deleteHealthConnectionPreferences(accountID: ownerID, origin: authentication.configuration.serverURL.absoluteString)
                 workoutStore.deleteAccountRecovery(ownerID: ownerID, origin: authentication.configuration.serverURL.absoluteString)
                 try? EditorDraftRecovery.shared.removeAccount(scope: .init(ownerID: ownerID, origin: authentication.configuration.serverURL.absoluteString))
@@ -729,6 +742,7 @@ private struct AppRootView: View {
                 return
             }
             guard case .signedIn(let user) = authentication.phase else { return }
+            googleCalendar.activate(user.id, origin: authentication.configuration.serverURL.absoluteString)
             EditorDraftRecovery.shared.scope = .init(ownerID: user.id, origin: authentication.configuration.serverURL.absoluteString)
             NotificationScheduler.shared.setAccount(user.id)
             await socialProfileStore.connect(
@@ -763,11 +777,11 @@ private struct AppRootView: View {
             // this store does not hold. Without these the copy sat on the
             // server and stayed missing from Saved workouts until the next
             // launch, which reads as the save having quietly failed.
-            socialStore.onSavedWorkoutsChanged = { [workoutStore] in
-                await workoutStore.reloadSchedule()
+            socialStore.onSavedWorkoutsChanged = { [workoutStore] id, date in
+                await workoutStore.receiveSocialWorkout(id: id, on: date)
             }
-            socialStore.onSavedMealsChanged = { [foodTrackingStore] in
-                await foodTrackingStore.reloadSavedMeals()
+            socialStore.onSavedMealsChanged = { [foodTrackingStore] cookbookID in
+                await foodTrackingStore.reloadSavedMeals(destination: cookbookID)
             }
             await socialStore.connect(
                 configuration: authentication.configuration,
@@ -871,6 +885,7 @@ private struct AppRootView: View {
         NotificationScheduler.shared.setAccount(nil)
         workoutStore.disconnect()
         plannerStore.disconnect()
+        googleCalendar.endSession()
         calendarSharingStore.disconnect()
         socialProfileStore.disconnect()
         socialStore.disconnect()
