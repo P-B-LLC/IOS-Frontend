@@ -317,6 +317,7 @@ nonisolated struct FeedPost: Identifiable, Equatable, Hashable, Sendable {
     /// last week has to still read as saved on the next launch, or the
     /// button invites a tap that can only answer "already saved".
     var viewerHasSaved: Bool = false
+    var viewerBookmarked: Bool = false
     /// Whether the author showed what they lifted. False means the numbers
     /// were held back — which is a different thing from a bodyweight session,
     /// where there were none to show.

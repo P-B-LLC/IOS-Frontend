@@ -86,7 +86,7 @@ struct SocialFeedView: View {
     private var isFeedCovered: Bool {
         commenting != nil || isTuning || reading != nil || answering != nil || takingOf != nil
             || isComposing || isSearching || opened != nil || visiting != nil || cardSheetPresented
-            || viewingWorkouts || viewingCookbooks
+            || viewingWorkouts || viewingCookbooks || viewingBookmarks
     }
 
     private struct FeedLoad: Equatable {
@@ -161,6 +161,7 @@ struct SocialFeedView: View {
     @State private var viewingWorkouts = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var viewingCookbooks = false
+    @State private var viewingBookmarks = false
     /// Whose profile is open, if anyone's.
     @State private var visiting: VisitedPerson?
 
@@ -276,6 +277,8 @@ struct SocialFeedView: View {
 
                 if isListLoading && displayedPosts.isEmpty {
                     ProgressView().padding(.top, 40)
+                } else if displayedPosts.isEmpty && feedMode == .discover && store.discoverNextCursor != nil {
+                    discoverContinuation
                 } else if displayedPosts.isEmpty {
                     emptyState(timeOfDay: timeOfDay)
                 } else {
@@ -308,11 +311,11 @@ struct SocialFeedView: View {
                                     // The last card asks for the next page as
                                     // it comes into view, so the feed keeps
                                     // going without a button to press.
-                                    // Discover is a capped read, not a cursor
-                                    // walk, and has no next page to ask for.
                                     switch feedMode {
                                     case .forYou where post.id == store.forYou.last?.id:
                                         await store.loadMoreForYou()
+                                    case .discover where post.id == store.discoverPosts.last?.id:
+                                        await store.loadMoreDiscover()
                                     case .following where post.id == store.feed.last?.id:
                                         await store.loadMore()
                                     default:
@@ -324,7 +327,11 @@ struct SocialFeedView: View {
 
                     if isLoadingMore {
                         ProgressView().padding(.vertical, 12)
-                    } else if feedMode == .following, store.hasReachedEnd {
+                    } else if feedMode == .discover && store.discoverNextCursor != nil {
+                        discoverContinuation
+                    } else if (feedMode == .following && store.hasReachedEnd)
+                                || (feedMode == .forYou && store.hasReachedEndOfForYou)
+                                || (feedMode == .discover && store.hasLoadedDiscover) {
                         caughtUpDivider(timeOfDay: timeOfDay)
                     }
                 }
@@ -371,6 +378,9 @@ struct SocialFeedView: View {
             default: navigate(destination)
             }
         }
+        .sheet(isPresented: $viewingBookmarks) {
+            SavedMediaSheet(timeOfDay: timeOfDay)
+        }
         .sheet(isPresented: $viewingWorkouts) { NavigationStack { SavedWorkoutsView() } }
         .sheet(isPresented: $viewingCookbooks) { NavigationStack { SavedMealsView(referenceDate: Date()) } }
         .fullScreenCover(isPresented: $isComposing, onDismiss: {
@@ -412,7 +422,7 @@ struct SocialFeedView: View {
                 // Loaded on connecting, and refreshed by pulling down.
                 break
             case .discover:
-                await store.loadDiscover()
+                if !store.hasLoadedDiscover { await store.loadDiscover() }
                 if !store.hasLoadedSuggestions { await store.loadSuggestedPeople() }
             }
             if let viewerID = profileStore.viewerID {
@@ -636,6 +646,14 @@ struct SocialFeedView: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(feedMode == mode ? [.isSelected] : [])
             }
+            if store.bookmarksEnabled {
+                Button { viewingBookmarks = true } label: {
+                    Image(systemName: "bookmark")
+                        .frame(width: 44, height: 44)
+                        .foregroundStyle(timeOfDay.canvasPrimaryText)
+                }
+                .accessibilityLabel("Saved")
+            }
             if feedMode == .forYou {
                 Button {
                     isTuning = true
@@ -696,18 +714,25 @@ struct SocialFeedView: View {
         }
     }
 
+    private var discoverContinuation: some View {
+        Button("Load more") { Task { await store.loadMoreDiscover() } }
+            .disabled(store.isLoadingMoreDiscover)
+            .buttonStyle(.bordered)
+            .padding()
+    }
+
     private var isLoadingMore: Bool {
         switch feedMode {
         case .forYou: return store.isLoadingMoreForYou
         case .following: return store.isLoadingMore
-        case .discover: return false
+        case .discover: return store.isLoadingMoreDiscover
         }
     }
 
     /// What the list shows, which is a different question per tab.
     ///
     /// For You is the server's ranking for this reader. Following is the
-    /// people they follow, newest first. Discover is everybody else's latest,
+    /// people they follow, newest first. Discover preserves server rank,
     /// while search has its own presentation and never replaces a feed.
     ///
     /// Results arrive already narrowed by a server that also decided what
@@ -989,6 +1014,68 @@ struct SocialFeedView: View {
     }
 }
 
+struct MediaBookmarkButton: View {
+    @Environment(SocialStore.self) private var store
+    let post: FeedPost
+
+    var body: some View {
+        if store.bookmarksEnabled && post.kind == .media && !post.viewerIsAuthor && post.isPublished {
+            Button {
+                Task { await store.toggleBookmark(post) }
+            } label: {
+                if post.viewerBookmarked {
+                    Label("Saved", systemImage: "bookmark.fill")
+                } else {
+                    Label("Save", systemImage: "bookmark")
+                }
+            }
+            .buttonStyle(.bordered)
+            .disabled(store.pendingBookmarks.contains(post.id))
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+        }
+    }
+}
+
+private struct SavedMediaSheet: View {
+    @Environment(SocialStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let timeOfDay: HomeTimeOfDay
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack {
+                    if let error = store.errorMessage {
+                        Text(error).foregroundStyle(.secondary)
+                        Button("Retry") {
+                            store.clearError()
+                            Task { await store.loadSavedMedia() }
+                        }
+                    }
+                    ForEach(store.savedMedia) { post in
+                        PostCard(post: post, timeOfDay: timeOfDay)
+                    }
+                    if store.loadingSavedMedia {
+                        ProgressView()
+                    } else if store.savedMediaCursor != nil {
+                        Button("Load more") { Task { await store.loadSavedMedia(more: true) } }
+                            .buttonStyle(.bordered)
+                    } else if store.savedMedia.isEmpty {
+                        ContentUnavailableView("Nothing here yet", systemImage: "bookmark")
+                    }
+                }
+            }
+            .navigationTitle("Saved")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .task { await store.loadSavedMedia() }
+            .refreshable { await store.loadSavedMedia() }
+        }
+    }
+}
+
 /// One post. The body is chosen by which snapshot came back rather than by
 /// `kind`, so a post whose kind this build does not know still draws whatever
 /// of it is recognisable.
@@ -1151,6 +1238,9 @@ struct PostCard: View {
                     SaveAttachmentButton(post: post, timeOfDay: timeOfDay)
                 }
 
+                if post.kind == .media {
+                    MediaBookmarkButton(post: post)
+                }
                 if post.isPublished {
                     PostActionBar(post: post, timeOfDay: timeOfDay, openComments: openComments)
                         .padding(.top, 2)

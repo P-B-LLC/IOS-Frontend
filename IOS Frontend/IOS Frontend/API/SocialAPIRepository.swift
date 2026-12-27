@@ -110,6 +110,67 @@ actor SocialAPIRepository {
         }
     }
 
+    // Opt in only after regenerating RepbaseAPI from the matching schema.
+    // An older server may lack Discover. Only a first-page 404 may fall back.
+    func discover(after cursor: String? = nil) async throws -> FeedPage {
+#if RYTIVO_DISCOVERY_API
+        guard SocialFeedExperience.server().discoveryV2 == true else {
+            guard cursor == nil else { throw APIServiceError.undocumentedStatus(404) }
+            return FeedPage(posts: try await allPosts(fromFollowing: false), nextCursor: nil)
+        }
+        let output = try await client.socialDiscoverList(
+            query: .init(attachments: SocialFeedExperience.isEnabled ? .summary : nil, cursor: cursor)
+        )
+        switch output {
+        case .ok(let response):
+            let body = try response.body.json
+            return FeedPage(
+                posts: body.results.map(Self.post(from:)),
+                nextCursor: try nextCursor(body.next)
+            )
+        case .undocumented(let statusCode, _):
+            if statusCode == 404 && cursor == nil {
+                let posts = try await allPosts(fromFollowing: false)
+                return FeedPage(posts: posts, nextCursor: nil)
+            }
+            throw APIServiceError.undocumentedStatus(statusCode)
+        }
+#else
+        return FeedPage(posts: try await allPosts(fromFollowing: false), nextCursor: nil)
+#endif
+    }
+
+    func savedMedia(after cursor: String?) async throws -> FeedPage {
+#if RYTIVO_DISCOVERY_API
+        switch try await client.socialBookmarksList(query: .init(cursor: cursor)) {
+        case .ok(let response):
+            let body = try response.body.json
+            return FeedPage(posts: body.results.map(Self.post(from:)), nextCursor: try nextCursor(body.next))
+        case .undocumented(let code, _):
+            throw APIServiceError.undocumentedStatus(code)
+        }
+#else
+        throw APIServiceError.undocumentedStatus(404)
+#endif
+    }
+
+    func setBookmark(_ value: Bool, postID: Int) async throws {
+#if RYTIVO_DISCOVERY_API
+        if value {
+            switch try await client.socialBookmarksPut(path: .init(id: postID)) {
+            case .noContent: return
+            case .undocumented(let code, _): throw APIServiceError.undocumentedStatus(code)
+            }
+        }
+        switch try await client.socialBookmarksDestroy(path: .init(id: postID)) {
+        case .noContent: return
+        case .undocumented(let code, _): throw APIServiceError.undocumentedStatus(code)
+        }
+#else
+        throw APIServiceError.undocumentedStatus(404)
+#endif
+    }
+
     /// What was on screen in For You, and for how long. At most fifty per
     /// call -- the tracker batches them -- and posts the reader can no longer
     /// see are ignored by the server rather than refused, so a batch never
@@ -156,7 +217,9 @@ actor SocialAPIRepository {
                         activeDwellMs: summary.activeDwellMilliseconds,
                         playbackMs: summary.playbackMilliseconds,
                         coverageMs: summary.coverageMilliseconds,
-                        rewatchMs: summary.rewatchMilliseconds,
+                        // Native loops and user replays share the same raw
+                        // counter. Omit ambiguous repeat evidence on the wire.
+                        rewatchMs: nil,
                         playbackFailed: summary.playbackFailed,
                         attachmentOpened: summary.attachmentOpened,
                         attachmentReadMs: summary.attachmentReadMilliseconds
@@ -242,13 +305,18 @@ actor SocialAPIRepository {
         switch try await client.socialFeaturesRetrieve() {
         case .ok(let response):
             let payload = try response.body.json
-            return SocialFeatures(
+            var flags = SocialFeatures(
                 newFeed: payload.newFeed ?? false,
                 autoplay: payload.autoplay ?? false,
                 measurement: payload.measurementV2 ?? false,
                 sounds: payload.sounds ?? false,
                 takes: payload.takes ?? false
             )
+#if RYTIVO_DISCOVERY_API
+            flags.discoveryV2 = payload.discoveryV2
+            flags.privateBookmarks = payload.privateBookmarks
+#endif
+            return flags
         case .undocumented(let statusCode, _):
             throw APIServiceError.undocumentedStatus(statusCode)
         }
@@ -1080,7 +1148,7 @@ actor SocialAPIRepository {
     }
 
     private static func post(from payload: Components.Schemas.Post) -> FeedPost {
-        FeedPost(
+        var value = FeedPost(
             id: payload.id,
             author: author(from: payload.author.value1),
             kind: PostKind(payload.kind),
@@ -1123,6 +1191,10 @@ actor SocialAPIRepository {
             viewerHasTried: payload.viewerHasTried ?? false,
             sound: (payload.sound?.value1).map(sound)
         )
+#if RYTIVO_DISCOVERY_API
+        value.viewerBookmarked = payload.viewerBookmarked == true
+#endif
+        return value
     }
 
     /// A For You post: the same card as any other, plus why it is there.
@@ -1131,7 +1203,7 @@ actor SocialAPIRepository {
     /// same as `Post` with `recommendation` beside them, so it is mapped here
     /// rather than squeezed through the other.
     private static func post(from payload: Components.Schemas.ForYouPost) -> FeedPost {
-        FeedPost(
+        var value = FeedPost(
             id: payload.id,
             author: author(from: payload.author.value1),
             kind: PostKind(payload.kind),
@@ -1170,6 +1242,10 @@ actor SocialAPIRepository {
             viewerHasTried: payload.viewerHasTried ?? false,
             sound: (payload.sound?.value1).map(sound)
         )
+#if RYTIVO_DISCOVERY_API
+        value.viewerBookmarked = payload.viewerBookmarked == true
+#endif
+        return value
     }
 
     private static func preferences(

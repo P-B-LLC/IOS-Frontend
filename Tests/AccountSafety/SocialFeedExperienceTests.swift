@@ -21,6 +21,20 @@ final class SocialFeedExperienceTests: XCTestCase {
         SocialFeedExperience.remember(features, in: defaults, now: moment ?? now)
     }
 
+    func testOldCachedAnswersOmitDiscoveryAndBookmarks() {
+        let data = Data(#"{"newFeed":true,"autoplay":false,"measurement":true,"sounds":false,"takes":false}"#.utf8)
+        defaults.set(data, forKey: SocialFeedExperience.serverKey)
+        defaults.set(now, forKey: SocialFeedExperience.serverDateKey)
+        let cached = SocialFeedExperience.server(defaults, now: now)
+        XCTAssertTrue(cached.newFeed)
+        XCTAssertNil(cached.discoveryV2)
+        XCTAssertNil(cached.privateBookmarks)
+        remember { $0.discoveryV2 = true; $0.privateBookmarks = true }
+        XCTAssertEqual(SocialFeedExperience.server(defaults, now: now).discoveryV2, true)
+        SocialFeedExperience.forget(in: defaults)
+        XCTAssertNil(SocialFeedExperience.server(defaults, now: now).privateBookmarks)
+    }
+
     func testEverythingIsOffBeforeTheServerHasAnswered() {
         XCTAssertFalse(SocialFeedExperience.isEnabled(defaults, now: now))
         XCTAssertFalse(SocialFeedExperience.autoplayPreferred(defaults, now: now))

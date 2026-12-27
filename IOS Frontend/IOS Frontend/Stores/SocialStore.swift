@@ -192,6 +192,20 @@ final class SocialStore {
         guard let features = try? await repository.features(),
               connectionGeneration == generation else { return }
         if features != SocialFeedExperience.server() { featuresRevision += 1 }
+        if features.discoveryV2 != SocialFeedExperience.server().discoveryV2 {
+            discoverReadID = UUID()
+            hasLoadedDiscover = false
+            discoverNextCursor = nil
+            isLoadingDiscover = false
+            isLoadingMoreDiscover = false
+        }
+        bookmarksEnabled = features.privateBookmarks == true
+        if !bookmarksEnabled {
+            savedMediaReadID = UUID()
+            savedMedia = []
+            savedMediaCursor = nil
+            loadingSavedMedia = false
+        }
         SocialFeedExperience.remember(features)
     }
 
@@ -257,6 +271,16 @@ final class SocialStore {
         isLoadingBlocks = false
         discoverPosts = []
         isLoadingDiscover = false
+        hasLoadedDiscover = false
+        isLoadingMoreDiscover = false
+        discoverNextCursor = nil
+        discoverReadID = UUID()
+        savedMedia = []
+        savedMediaCursor = nil
+        savedMediaReadID = UUID()
+        loadingSavedMedia = false
+        pendingBookmarks = []
+        bookmarksEnabled = false
         savingMealFor = []
         savingWorkoutFor = []
         savedWorkoutIDs = [:]
@@ -403,6 +427,7 @@ final class SocialStore {
                 requestedUserIDs.remove(user.id)
             }
             applyToAuthor(user.id) { $0.viewerFollowsAuthor = follows }
+            hasLoadedDiscover = false
             // Patched in place first, so the button does not flick back to
             // its old state between the answer and the reload behind it.
             if let viewerID {
@@ -805,6 +830,7 @@ final class SocialStore {
         for index in feed.indices { update(&feed[index]) }
         for index in forYou.indices { update(&forYou[index]) }
         for index in discoverPosts.indices { update(&discoverPosts[index]) }
+        for index in savedMedia.indices { update(&savedMedia[index]) }
         for index in searchedPosts.indices { update(&searchedPosts[index]) }
         for id in Array(openedPosts.keys) {
             if var post = openedPosts[id] { update(&post); openedPosts[id] = post }
@@ -830,6 +856,7 @@ final class SocialStore {
         for index in feed.indices { update(&feed[index]) }
         for index in forYou.indices { update(&forYou[index]) }
         for index in discoverPosts.indices { update(&discoverPosts[index]) }
+        for index in savedMedia.indices { update(&savedMedia[index]) }
         for index in searchedPosts.indices { update(&searchedPosts[index]) }
         for id in Array(openedPosts.keys) {
             if var post = openedPosts[id] { update(&post); openedPosts[id] = post }
@@ -1316,21 +1343,109 @@ final class SocialStore {
     /// cannot be filtered after the fact.
     private(set) var discoverPosts: [FeedPost] = []
     private(set) var isLoadingDiscover = false
+    private(set) var discoverNextCursor: String?
+    private(set) var isLoadingMoreDiscover = false
+
+    private var discoverReadID = UUID()
+    private(set) var hasLoadedDiscover = false
 
     func loadDiscover() async {
         guard let repository, !isLoadingDiscover else { return }
         let generation = connectionGeneration
         let readRevision = publications.revision
+        discoverReadID = UUID()
+        let readID = discoverReadID
+        isLoadingMoreDiscover = false
         isLoadingDiscover = true
-        defer { if connectionGeneration == generation { isLoadingDiscover = false } }
+        defer { if connectionGeneration == generation, readID == discoverReadID { isLoadingDiscover = false } }
 
         do {
-            let loaded = try await repository.allPosts(fromFollowing: false)
-            guard connectionGeneration == generation else { return }
-            discoverPosts = reconcilePublicPage(loaded, readRevision: readRevision, prependOwn: false)
+            let page = try await repository.discover()
+            try Task.checkCancellation()
+            guard connectionGeneration == generation, readID == discoverReadID else { return }
+            discoverNextCursor = page.nextCursor
+            hasLoadedDiscover = true
+            discoverPosts = reconcilePublicPage(page.posts, readRevision: readRevision, prependOwn: false)
         } catch {
-            guard connectionGeneration == generation else { return }
-            showFailure(error)
+            guard connectionGeneration == generation, readID == discoverReadID else { return }
+            if !Task.isCancelled { showFailure(error) }
+        }
+    }
+
+    func loadMoreDiscover() async {
+        guard let repository, let cursor = discoverNextCursor, !isLoadingMoreDiscover, !isLoadingDiscover else { return }
+        let generation = connectionGeneration
+        let readRevision = publications.revision
+        let readID = discoverReadID
+        isLoadingMoreDiscover = true
+        defer { if connectionGeneration == generation, readID == discoverReadID { isLoadingMoreDiscover = false } }
+
+        do {
+            await flushImpressions()
+            try Task.checkCancellation()
+            let page = try await repository.discover(after: cursor)
+            try Task.checkCancellation()
+            guard connectionGeneration == generation, readID == discoverReadID else { return }
+            discoverNextCursor = page.nextCursor
+            let newPosts = reconcilePublicPage(page.posts, readRevision: readRevision, prependOwn: false)
+            discoverPosts = publications.publicPage(discoverPosts + newPosts, prependOwn: false)
+                .filter(canAppearInSharedFeed)
+            if page.nextCursor == cursor { discoverNextCursor = nil }
+        } catch APIServiceError.undocumentedStatus(400) {
+            guard connectionGeneration == generation, readID == discoverReadID else { return }
+            discoverNextCursor = nil
+            hasLoadedDiscover = false
+            showFailure(APIServiceError.undocumentedStatus(400))
+        } catch {
+            guard connectionGeneration == generation, readID == discoverReadID else { return }
+            if !Task.isCancelled { showFailure(error) }
+        }
+    }
+
+    private(set) var bookmarksEnabled = false
+    private(set) var savedMedia: [FeedPost] = []
+    private(set) var savedMediaCursor: String?
+    private(set) var loadingSavedMedia = false
+    private(set) var pendingBookmarks: Set<Int> = []
+    private var savedMediaReadID = UUID()
+
+    func loadSavedMedia(more: Bool = false) async {
+        guard let repository, bookmarksEnabled, !loadingSavedMedia,
+              !more || savedMediaCursor != nil else { return }
+        let cursor = more ? savedMediaCursor : nil
+        let revision = publications.revision
+        let readID = UUID()
+        savedMediaReadID = readID
+        loadingSavedMedia = true
+        defer { if readID == savedMediaReadID { loadingSavedMedia = false } }
+        do {
+            let page = try await repository.savedMedia(after: cursor)
+            guard readID == savedMediaReadID, !Task.isCancelled else { return }
+            let rows = reconcilePublicPage(page.posts, readRevision: revision, prependOwn: false)
+            savedMedia = publications.publicPage((more ? savedMedia : []) + rows, prependOwn: false)
+                .filter(canAppearInSharedFeed)
+            savedMediaCursor = page.nextCursor == cursor ? nil : page.nextCursor
+        } catch {
+            if readID == savedMediaReadID && !Task.isCancelled { showFailure(error) }
+        }
+    }
+
+    func toggleBookmark(_ post: FeedPost) async {
+        let id = post.id
+        guard let repository, bookmarksEnabled, post.kind == .media, !post.viewerIsAuthor,
+              post.isPublished, pendingBookmarks.insert(id).inserted else { return }
+        let generation = connectionGeneration
+        let saved = !post.viewerBookmarked
+        defer { if generation == connectionGeneration { pendingBookmarks.remove(id) } }
+        do {
+            try await repository.setBookmark(saved, postID: id)
+            guard generation == connectionGeneration, bookmarksEnabled else { return }
+            savedMediaReadID = UUID()
+            loadingSavedMedia = false
+            updateOriginal(id) { $0.viewerBookmarked = saved }
+            if !saved { savedMedia.removeAll { $0.id == id } }
+        } catch {
+            if generation == connectionGeneration { showFailure(error) }
         }
     }
 
@@ -1593,6 +1708,7 @@ final class SocialStore {
             feed.removeAll { $0.displayed.author.id == author.id }
             forYou.removeAll { $0.displayed.author.id == author.id }
             discoverPosts.removeAll { $0.displayed.author.id == author.id }
+            savedMedia.removeAll { $0.author.id == author.id }
             suggestedPeople.removeAll { $0.id == author.id }
             // Search results too, and for the same reason. Blocking somebody
             // found by searching for them leaves their row directly under the
@@ -1862,6 +1978,7 @@ final class SocialStore {
         feed = publications.publicPage(feed, prependOwn: true).filter(canAppearInSharedFeed)
         forYou = ownRecommendation(publications.publicPage(forYou, prependOwn: true).filter(canAppearInSharedFeed))
         discoverPosts = publications.publicPage(discoverPosts, prependOwn: false).filter(canAppearInSharedFeed)
+        savedMedia = publications.publicPage(savedMedia, prependOwn: false).filter(canAppearInSharedFeed)
         searchedPosts = publications.resolvedPage(searchedPosts).filter(canAppearInAuthorVisibleSurface)
         let opened = publications.resolvedPage(Array(openedPosts.values)).filter(canAppearInAuthorVisibleSurface)
         openedPosts = Dictionary(uniqueKeysWithValues: opened.map { ($0.id, $0) })
@@ -1913,6 +2030,7 @@ final class SocialStore {
         feed.removeAll(where: removes)
         forYou.removeAll(where: removes)
         discoverPosts.removeAll(where: removes)
+        savedMedia.removeAll(where: removes)
         searchedPosts.removeAll(where: removes)
         openedPosts = openedPosts.filter { !removes($0.value) }
         for authorID in Array(authorPosts.keys) { authorPosts[authorID]?.removeAll(where: removes) }

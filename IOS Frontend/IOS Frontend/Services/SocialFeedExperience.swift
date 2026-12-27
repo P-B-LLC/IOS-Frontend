@@ -18,6 +18,9 @@ nonisolated struct SocialFeatures: Codable, Equatable, Sendable {
     var measurement = false
     var sounds = false
     var takes = false
+    // Optional for cached answers written by an earlier version.
+    var discoveryV2: Bool? = nil
+    var privateBookmarks: Bool? = nil
 
     static let off = SocialFeatures()
 }

@@ -4993,6 +4993,67 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/social/bookmarks/:
+    get:
+      operationId: social_bookmarks_list
+      parameters:
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      tags:
+      - social
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPostList'
+          description: ''
+  /api/v1/social/bookmarks/{id}/:
+    put:
+      operationId: social_bookmarks_put
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - social
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+    delete:
+      operationId: social_bookmarks_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - social
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/v1/social/comments/:
     get:
       operationId: social_comments_list
@@ -5221,6 +5282,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PostReportResult'
+          description: ''
+  /api/v1/social/discover/:
+    get:
+      operationId: social_discover_list
+      description: Unfollowed public originals in recommendation order. Search stays
+        independent.
+      parameters:
+      - in: query
+        name: attachments
+        schema:
+          type: string
+          enum:
+          - full
+          - summary
+        description: How much of each posted workout or recipe to send. `full`, the
+          default, sends every exercise and food. `summary` sends the title and totals
+          a card prints and leaves `exercises`, `entries` and `cooking_instructions`
+          empty, with `details_included` false; read the post itself for the rest.
+      - in: query
+        name: cursor
+        schema:
+          type: string
+        description: Opaque next cursor. Refresh after 400.
+      - in: query
+        name: page_size
+        schema:
+          type: integer
+        description: 1 to 50. Defaults to 20.
+      tags:
+      - social
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForYouPage'
           description: ''
   /api/v1/social/features/:
     get:
@@ -9281,6 +9381,10 @@ components:
         viewer_has_reposted:
           type: boolean
           readOnly: true
+        viewer_bookmarked:
+          type: boolean
+          readOnly: true
+          default: false
         viewer_saved:
           type: boolean
           readOnly: true
@@ -9861,6 +9965,23 @@ components:
         playback_failed:
           type: boolean
           default: false
+        interrupted:
+          type: boolean
+        manual_replay:
+          type: boolean
+        sound_id:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+        unmuted:
+          type: boolean
+        sound_opened:
+          type: boolean
+        audible_ms:
+          type: integer
+          maximum: 600000
+          minimum: 0
         attachment_opened:
           type: boolean
           default: false
@@ -12130,6 +12251,10 @@ components:
         viewer_has_reposted:
           type: boolean
           readOnly: true
+        viewer_bookmarked:
+          type: boolean
+          readOnly: true
+          default: false
         viewer_saved:
           type: boolean
           readOnly: true
@@ -14523,6 +14648,12 @@ components:
           type: boolean
           readOnly: true
         ranked_for_you:
+          type: boolean
+          readOnly: true
+        discovery_v2:
+          type: boolean
+          readOnly: true
+        private_bookmarks:
           type: boolean
           readOnly: true
     Sound:

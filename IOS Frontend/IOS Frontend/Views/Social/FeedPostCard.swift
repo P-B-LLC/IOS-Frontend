@@ -89,6 +89,9 @@ struct FeedPostCard: View {
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
             }
+            if post.kind == .media {
+                MediaBookmarkButton(post: post)
+            }
             if hasTakes || canTry {
                 HStack(spacing: 8) {
                     if canTry { triedRow }
