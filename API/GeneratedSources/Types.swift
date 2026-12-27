@@ -916,6 +916,15 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/v1/social/blocks/{id}/`.
     /// - Remark: Generated from `#/paths//api/v1/social/blocks/{id}//delete(social_blocks_destroy)`.
     func socialBlocksDestroy(_ input: Operations.SocialBlocksDestroy.Input) async throws -> Operations.SocialBlocksDestroy.Output
+    /// - Remark: HTTP `GET /api/v1/social/bookmarks/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/bookmarks//get(social_bookmarks_list)`.
+    func socialBookmarksList(_ input: Operations.SocialBookmarksList.Input) async throws -> Operations.SocialBookmarksList.Output
+    /// - Remark: HTTP `PUT /api/v1/social/bookmarks/{id}/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/bookmarks/{id}//put(social_bookmarks_put)`.
+    func socialBookmarksPut(_ input: Operations.SocialBookmarksPut.Input) async throws -> Operations.SocialBookmarksPut.Output
+    /// - Remark: HTTP `DELETE /api/v1/social/bookmarks/{id}/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/bookmarks/{id}//delete(social_bookmarks_destroy)`.
+    func socialBookmarksDestroy(_ input: Operations.SocialBookmarksDestroy.Input) async throws -> Operations.SocialBookmarksDestroy.Output
     /// Comments on a post.
     ///
     /// Reading is governed by the post, not by the comment: if you may see the
@@ -976,6 +985,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/v1/social/comments/{id}/report/`.
     /// - Remark: Generated from `#/paths//api/v1/social/comments/{id}/report//post(social_comments_report_create)`.
     func socialCommentsReportCreate(_ input: Operations.SocialCommentsReportCreate.Input) async throws -> Operations.SocialCommentsReportCreate.Output
+    /// Unfollowed public originals in recommendation order. Search stays independent.
+    ///
+    /// - Remark: HTTP `GET /api/v1/social/discover/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/discover//get(social_discover_list)`.
+    func socialDiscoverList(_ input: Operations.SocialDiscoverList.Input) async throws -> Operations.SocialDiscoverList.Output
     /// Which parts of the new Social this account has been given. The app asks at launch and when it returns to the foreground, and treats a part it is not told about, or a failed request, as off. The server enforces the ones that are its to enforce -- takes, sounds, measurement and ranking -- whatever the app does.
     ///
     /// - Remark: HTTP `GET /api/v1/social/features/`.
@@ -3555,6 +3569,27 @@ extension APIProtocol {
     public func socialBlocksDestroy(path: Operations.SocialBlocksDestroy.Input.Path) async throws -> Operations.SocialBlocksDestroy.Output {
         try await socialBlocksDestroy(Operations.SocialBlocksDestroy.Input(path: path))
     }
+    /// - Remark: HTTP `GET /api/v1/social/bookmarks/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/bookmarks//get(social_bookmarks_list)`.
+    public func socialBookmarksList(
+        query: Operations.SocialBookmarksList.Input.Query = .init(),
+        headers: Operations.SocialBookmarksList.Input.Headers = .init()
+    ) async throws -> Operations.SocialBookmarksList.Output {
+        try await socialBookmarksList(Operations.SocialBookmarksList.Input(
+            query: query,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `PUT /api/v1/social/bookmarks/{id}/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/bookmarks/{id}//put(social_bookmarks_put)`.
+    public func socialBookmarksPut(path: Operations.SocialBookmarksPut.Input.Path) async throws -> Operations.SocialBookmarksPut.Output {
+        try await socialBookmarksPut(Operations.SocialBookmarksPut.Input(path: path))
+    }
+    /// - Remark: HTTP `DELETE /api/v1/social/bookmarks/{id}/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/bookmarks/{id}//delete(social_bookmarks_destroy)`.
+    public func socialBookmarksDestroy(path: Operations.SocialBookmarksDestroy.Input.Path) async throws -> Operations.SocialBookmarksDestroy.Output {
+        try await socialBookmarksDestroy(Operations.SocialBookmarksDestroy.Input(path: path))
+    }
     /// Comments on a post.
     ///
     /// Reading is governed by the post, not by the comment: if you may see the
@@ -3659,6 +3694,19 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// Unfollowed public originals in recommendation order. Search stays independent.
+    ///
+    /// - Remark: HTTP `GET /api/v1/social/discover/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/discover//get(social_discover_list)`.
+    public func socialDiscoverList(
+        query: Operations.SocialDiscoverList.Input.Query = .init(),
+        headers: Operations.SocialDiscoverList.Input.Headers = .init()
+    ) async throws -> Operations.SocialDiscoverList.Output {
+        try await socialDiscoverList(Operations.SocialDiscoverList.Input(
+            query: query,
+            headers: headers
         ))
     }
     /// Which parts of the new Social this account has been given. The app asks at launch and when it returns to the foreground, and treats a part it is not told about, or a failed request, as off. The server enforces the ones that are its to enforce -- takes, sounds, measurement and ranking -- whatever the app does.
@@ -7661,6 +7709,8 @@ public enum Components {
             public var viewerHasLiked: Swift.Bool
             /// - Remark: Generated from `#/components/schemas/ForYouPost/viewer_has_reposted`.
             public var viewerHasReposted: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/ForYouPost/viewer_bookmarked`.
+            public var viewerBookmarked: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ForYouPost/viewer_saved`.
             public var viewerSaved: Swift.Bool
             /// - Remark: Generated from `#/components/schemas/ForYouPost/repost_of`.
@@ -7799,6 +7849,7 @@ public enum Components {
             ///   - repostCount:
             ///   - viewerHasLiked:
             ///   - viewerHasReposted:
+            ///   - viewerBookmarked:
             ///   - viewerSaved:
             ///   - repostOf:
             ///   - createdAt:
@@ -7842,6 +7893,7 @@ public enum Components {
                 repostCount: Swift.Int,
                 viewerHasLiked: Swift.Bool,
                 viewerHasReposted: Swift.Bool,
+                viewerBookmarked: Swift.Bool? = nil,
                 viewerSaved: Swift.Bool,
                 repostOf: Components.Schemas.ForYouPost.RepostOfPayload? = nil,
                 createdAt: Foundation.Date,
@@ -7885,6 +7937,7 @@ public enum Components {
                 self.repostCount = repostCount
                 self.viewerHasLiked = viewerHasLiked
                 self.viewerHasReposted = viewerHasReposted
+                self.viewerBookmarked = viewerBookmarked
                 self.viewerSaved = viewerSaved
                 self.repostOf = repostOf
                 self.createdAt = createdAt
@@ -7929,6 +7982,7 @@ public enum Components {
                 case repostCount = "repost_count"
                 case viewerHasLiked = "viewer_has_liked"
                 case viewerHasReposted = "viewer_has_reposted"
+                case viewerBookmarked = "viewer_bookmarked"
                 case viewerSaved = "viewer_saved"
                 case repostOf = "repost_of"
                 case createdAt = "created_at"
@@ -8618,6 +8672,18 @@ public enum Components {
             public var rewatchMs: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/ImpressionRequest/playback_failed`.
             public var playbackFailed: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/ImpressionRequest/interrupted`.
+            public var interrupted: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/ImpressionRequest/manual_replay`.
+            public var manualReplay: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/ImpressionRequest/sound_id`.
+            public var soundId: Swift.Int64?
+            /// - Remark: Generated from `#/components/schemas/ImpressionRequest/unmuted`.
+            public var unmuted: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/ImpressionRequest/sound_opened`.
+            public var soundOpened: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/ImpressionRequest/audible_ms`.
+            public var audibleMs: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/ImpressionRequest/attachment_opened`.
             public var attachmentOpened: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ImpressionRequest/attachment_read_ms`.
@@ -8637,6 +8703,12 @@ public enum Components {
             ///   - coverageMs:
             ///   - rewatchMs:
             ///   - playbackFailed:
+            ///   - interrupted:
+            ///   - manualReplay:
+            ///   - soundId:
+            ///   - unmuted:
+            ///   - soundOpened:
+            ///   - audibleMs:
             ///   - attachmentOpened:
             ///   - attachmentReadMs:
             public init(
@@ -8652,6 +8724,12 @@ public enum Components {
                 coverageMs: Swift.Int? = nil,
                 rewatchMs: Swift.Int? = nil,
                 playbackFailed: Swift.Bool? = nil,
+                interrupted: Swift.Bool? = nil,
+                manualReplay: Swift.Bool? = nil,
+                soundId: Swift.Int64? = nil,
+                unmuted: Swift.Bool? = nil,
+                soundOpened: Swift.Bool? = nil,
+                audibleMs: Swift.Int? = nil,
                 attachmentOpened: Swift.Bool? = nil,
                 attachmentReadMs: Swift.Int? = nil
             ) {
@@ -8667,6 +8745,12 @@ public enum Components {
                 self.coverageMs = coverageMs
                 self.rewatchMs = rewatchMs
                 self.playbackFailed = playbackFailed
+                self.interrupted = interrupted
+                self.manualReplay = manualReplay
+                self.soundId = soundId
+                self.unmuted = unmuted
+                self.soundOpened = soundOpened
+                self.audibleMs = audibleMs
                 self.attachmentOpened = attachmentOpened
                 self.attachmentReadMs = attachmentReadMs
             }
@@ -8683,6 +8767,12 @@ public enum Components {
                 case coverageMs = "coverage_ms"
                 case rewatchMs = "rewatch_ms"
                 case playbackFailed = "playback_failed"
+                case interrupted
+                case manualReplay = "manual_replay"
+                case soundId = "sound_id"
+                case unmuted
+                case soundOpened = "sound_opened"
+                case audibleMs = "audible_ms"
                 case attachmentOpened = "attachment_opened"
                 case attachmentReadMs = "attachment_read_ms"
             }
@@ -12531,6 +12621,8 @@ public enum Components {
             public var viewerHasLiked: Swift.Bool
             /// - Remark: Generated from `#/components/schemas/Post/viewer_has_reposted`.
             public var viewerHasReposted: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/Post/viewer_bookmarked`.
+            public var viewerBookmarked: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/Post/viewer_saved`.
             public var viewerSaved: Swift.Bool
             /// - Remark: Generated from `#/components/schemas/Post/repost_of`.
@@ -12649,6 +12741,7 @@ public enum Components {
             ///   - repostCount:
             ///   - viewerHasLiked:
             ///   - viewerHasReposted:
+            ///   - viewerBookmarked:
             ///   - viewerSaved:
             ///   - repostOf:
             ///   - createdAt:
@@ -12691,6 +12784,7 @@ public enum Components {
                 repostCount: Swift.Int,
                 viewerHasLiked: Swift.Bool,
                 viewerHasReposted: Swift.Bool,
+                viewerBookmarked: Swift.Bool? = nil,
                 viewerSaved: Swift.Bool,
                 repostOf: Components.Schemas.Post.RepostOfPayload? = nil,
                 createdAt: Foundation.Date,
@@ -12733,6 +12827,7 @@ public enum Components {
                 self.repostCount = repostCount
                 self.viewerHasLiked = viewerHasLiked
                 self.viewerHasReposted = viewerHasReposted
+                self.viewerBookmarked = viewerBookmarked
                 self.viewerSaved = viewerSaved
                 self.repostOf = repostOf
                 self.createdAt = createdAt
@@ -12776,6 +12871,7 @@ public enum Components {
                 case repostCount = "repost_count"
                 case viewerHasLiked = "viewer_has_liked"
                 case viewerHasReposted = "viewer_has_reposted"
+                case viewerBookmarked = "viewer_bookmarked"
                 case viewerSaved = "viewer_saved"
                 case repostOf = "repost_of"
                 case createdAt = "created_at"
@@ -16445,6 +16541,10 @@ public enum Components {
             public var takes: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/SocialFeatures/ranked_for_you`.
             public var rankedForYou: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/SocialFeatures/discovery_v2`.
+            public var discoveryV2: Swift.Bool?
+            /// - Remark: Generated from `#/components/schemas/SocialFeatures/private_bookmarks`.
+            public var privateBookmarks: Swift.Bool?
             /// Creates a new `SocialFeatures`.
             ///
             /// - Parameters:
@@ -16455,6 +16555,8 @@ public enum Components {
             ///   - sounds:
             ///   - takes:
             ///   - rankedForYou:
+            ///   - discoveryV2:
+            ///   - privateBookmarks:
             public init(
                 newFeed: Swift.Bool? = nil,
                 autoplay: Swift.Bool? = nil,
@@ -16462,7 +16564,9 @@ public enum Components {
                 measuredRanking: Swift.Bool? = nil,
                 sounds: Swift.Bool? = nil,
                 takes: Swift.Bool? = nil,
-                rankedForYou: Swift.Bool? = nil
+                rankedForYou: Swift.Bool? = nil,
+                discoveryV2: Swift.Bool? = nil,
+                privateBookmarks: Swift.Bool? = nil
             ) {
                 self.newFeed = newFeed
                 self.autoplay = autoplay
@@ -16471,6 +16575,8 @@ public enum Components {
                 self.sounds = sounds
                 self.takes = takes
                 self.rankedForYou = rankedForYou
+                self.discoveryV2 = discoveryV2
+                self.privateBookmarks = privateBookmarks
             }
             public enum CodingKeys: String, CodingKey {
                 case newFeed = "new_feed"
@@ -16480,6 +16586,8 @@ public enum Components {
                 case sounds
                 case takes
                 case rankedForYou = "ranked_for_you"
+                case discoveryV2 = "discovery_v2"
+                case privateBookmarks = "private_bookmarks"
             }
         }
         /// A sound, as anybody who may use or hear it reads it.
@@ -39264,6 +39372,279 @@ public enum Operations {
             case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
         }
     }
+    /// - Remark: HTTP `GET /api/v1/social/bookmarks/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/bookmarks//get(social_bookmarks_list)`.
+    public enum SocialBookmarksList {
+        public static let id: Swift.String = "social_bookmarks_list"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/v1/social/bookmarks/GET/query`.
+            public struct Query: Sendable, Hashable {
+                /// The pagination cursor value.
+                ///
+                /// - Remark: Generated from `#/paths/api/v1/social/bookmarks/GET/query/cursor`.
+                public var cursor: Swift.String?
+                /// Number of results to return per page.
+                ///
+                /// - Remark: Generated from `#/paths/api/v1/social/bookmarks/GET/query/page_size`.
+                public var pageSize: Swift.Int?
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - cursor: The pagination cursor value.
+                ///   - pageSize: Number of results to return per page.
+                public init(
+                    cursor: Swift.String? = nil,
+                    pageSize: Swift.Int? = nil
+                ) {
+                    self.cursor = cursor
+                    self.pageSize = pageSize
+                }
+            }
+            public var query: Operations.SocialBookmarksList.Input.Query
+            /// - Remark: Generated from `#/paths/api/v1/social/bookmarks/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SocialBookmarksList.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SocialBookmarksList.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.SocialBookmarksList.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - query:
+            ///   - headers:
+            public init(
+                query: Operations.SocialBookmarksList.Input.Query = .init(),
+                headers: Operations.SocialBookmarksList.Input.Headers = .init()
+            ) {
+                self.query = query
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/social/bookmarks/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/v1/social/bookmarks/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.PaginatedPostList)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.PaginatedPostList {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.SocialBookmarksList.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.SocialBookmarksList.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            ///
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/social/bookmarks//get(social_bookmarks_list)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.SocialBookmarksList.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.SocialBookmarksList.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// - Remark: HTTP `PUT /api/v1/social/bookmarks/{id}/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/bookmarks/{id}//put(social_bookmarks_put)`.
+    public enum SocialBookmarksPut {
+        public static let id: Swift.String = "social_bookmarks_put"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/v1/social/bookmarks/{id}/PUT/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/social/bookmarks/{id}/PUT/path/id`.
+                public var id: Swift.Int
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - id:
+                public init(id: Swift.Int) {
+                    self.id = id
+                }
+            }
+            public var path: Operations.SocialBookmarksPut.Input.Path
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            public init(path: Operations.SocialBookmarksPut.Input.Path) {
+                self.path = path
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// No response body
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/social/bookmarks/{id}//put(social_bookmarks_put)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.SocialBookmarksPut.Output.NoContent)
+            /// No response body
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/social/bookmarks/{id}//put(social_bookmarks_put)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.SocialBookmarksPut.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+    }
+    /// - Remark: HTTP `DELETE /api/v1/social/bookmarks/{id}/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/bookmarks/{id}//delete(social_bookmarks_destroy)`.
+    public enum SocialBookmarksDestroy {
+        public static let id: Swift.String = "social_bookmarks_destroy"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/v1/social/bookmarks/{id}/DELETE/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/social/bookmarks/{id}/DELETE/path/id`.
+                public var id: Swift.Int
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - id:
+                public init(id: Swift.Int) {
+                    self.id = id
+                }
+            }
+            public var path: Operations.SocialBookmarksDestroy.Input.Path
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            public init(path: Operations.SocialBookmarksDestroy.Input.Path) {
+                self.path = path
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// No response body
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/social/bookmarks/{id}//delete(social_bookmarks_destroy)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.SocialBookmarksDestroy.Output.NoContent)
+            /// No response body
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/social/bookmarks/{id}//delete(social_bookmarks_destroy)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.SocialBookmarksDestroy.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+    }
     /// Comments on a post.
     ///
     /// Reading is governed by the post, not by the comment: if you may see the
@@ -40067,6 +40448,157 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "created",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Unfollowed public originals in recommendation order. Search stays independent.
+    ///
+    /// - Remark: HTTP `GET /api/v1/social/discover/`.
+    /// - Remark: Generated from `#/paths//api/v1/social/discover//get(social_discover_list)`.
+    public enum SocialDiscoverList {
+        public static let id: Swift.String = "social_discover_list"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/v1/social/discover/GET/query`.
+            public struct Query: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/social/discover/GET/query/attachments`.
+                @frozen public enum AttachmentsPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                    case full = "full"
+                    case summary = "summary"
+                }
+                /// How much of each posted workout or recipe to send. `full`, the default, sends every exercise and food. `summary` sends the title and totals a card prints and leaves `exercises`, `entries` and `cooking_instructions` empty, with `details_included` false; read the post itself for the rest.
+                ///
+                /// - Remark: Generated from `#/paths/api/v1/social/discover/GET/query/attachments`.
+                public var attachments: Operations.SocialDiscoverList.Input.Query.AttachmentsPayload?
+                /// Opaque next cursor. Refresh after 400.
+                ///
+                /// - Remark: Generated from `#/paths/api/v1/social/discover/GET/query/cursor`.
+                public var cursor: Swift.String?
+                /// 1 to 50. Defaults to 20.
+                ///
+                /// - Remark: Generated from `#/paths/api/v1/social/discover/GET/query/page_size`.
+                public var pageSize: Swift.Int?
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - attachments: How much of each posted workout or recipe to send. `full`, the default, sends every exercise and food. `summary` sends the title and totals a card prints and leaves `exercises`, `entries` and `cooking_instructions` empty, with `details_included` false; read the post itself for the rest.
+                ///   - cursor: Opaque next cursor. Refresh after 400.
+                ///   - pageSize: 1 to 50. Defaults to 20.
+                public init(
+                    attachments: Operations.SocialDiscoverList.Input.Query.AttachmentsPayload? = nil,
+                    cursor: Swift.String? = nil,
+                    pageSize: Swift.Int? = nil
+                ) {
+                    self.attachments = attachments
+                    self.cursor = cursor
+                    self.pageSize = pageSize
+                }
+            }
+            public var query: Operations.SocialDiscoverList.Input.Query
+            /// - Remark: Generated from `#/paths/api/v1/social/discover/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SocialDiscoverList.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.SocialDiscoverList.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.SocialDiscoverList.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - query:
+            ///   - headers:
+            public init(
+                query: Operations.SocialDiscoverList.Input.Query = .init(),
+                headers: Operations.SocialDiscoverList.Input.Headers = .init()
+            ) {
+                self.query = query
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/v1/social/discover/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/v1/social/discover/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.ForYouPage)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.ForYouPage {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.SocialDiscoverList.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.SocialDiscoverList.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            ///
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/social/discover//get(social_discover_list)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.SocialDiscoverList.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.SocialDiscoverList.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
                             response: self
                         )
                     }
