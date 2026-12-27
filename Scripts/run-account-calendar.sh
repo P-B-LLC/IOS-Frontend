@@ -2,6 +2,8 @@
 # On a Mac, boot the iPhone you normally use, then run:
 #   bash Scripts/run-account-calendar.sh
 # For a first install set REPBASE_API_URL to your account's HTTPS origin.
+# Optional public iOS client ID, in priority order: RYTIVO_GOOGLE_CLIENT_ID,
+# ~/.config/rytivo/google-ios-client-id.txt, ~/.config/rytivo/GoogleService-Info.plist.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 die() { echo "$*" >&2; exit 1; }
@@ -93,18 +95,35 @@ print(installed or requested)
 PY
 }
 
+google_id="$(python3 Scripts/google_ios_client.py "$bundle")"
+# Only validated settings may reach Xcode. Derive the callback scheme ourselves.
+unset RYTIVO_GOOGLE_CLIENT_ID RYTIVO_GOOGLE_SCHEME
+set -- CODE_SIGNING_ALLOWED=NO
+if [[ -n "$google_id" ]]; then
+    google_scheme="com.googleusercontent.apps.${google_id%.apps.googleusercontent.com}"
+    # Unsigned simulator builds lack Keychain access. Sign locally without provisioning.
+    set -- CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
+        "RYTIVO_GOOGLE_CLIENT_ID=$google_id" "RYTIVO_GOOGLE_SCHEME=$google_scheme"
+fi
+
 udid="$(account_phone)"
 existing="$(installed_origin)"
 origin="$(choose_origin "$existing" "${REPBASE_API_URL:-}")"
 echo "Building normal Rytivo Debug for $udid using $origin"
 xcodebuild -project 'IOS Frontend/IOS Frontend.xcodeproj' -scheme 'IOS Frontend' \
     -configuration Debug -destination "platform=iOS Simulator,id=$udid" \
-    -derivedDataPath "$derived" -disableAutomaticPackageResolution -skipPackageUpdates \
-    CODE_SIGNING_ALLOWED=NO REPBASE_API_URL="$origin" \
+    -derivedDataPath "$derived" "$@" REPBASE_API_URL="$origin" \
     'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) RYTIVO_DISCOVERY_API' build
 
 [[ "$(plist_value "$app" CFBundleIdentifier)" == "$bundle" ]] || die "Unexpected bundle. Install stopped."
 [[ "$(plist_value "$app" REPBASE_API_URL)" == "$origin" ]] || die "Built API origin differs. Install stopped."
+if [[ -n "$google_id" ]]; then
+    built_id="$(plist_value "$app" RYTIVO_GOOGLE_CLIENT_ID)" && [[ "$built_id" == "$google_id" ]] ||
+        die "Built Google iOS client ID differs. Install stopped."
+    built_scheme="$(plist_value "$app" CFBundleURLTypes:0:CFBundleURLSchemes:0)" &&
+        [[ "$built_scheme" == "$google_scheme" ]] ||
+        die "Built Google callback scheme differs. Install stopped."
+fi
 # A build can take minutes. Recheck both the phone and its app before replacing the binary.
 current="$(account_phone)"
 [[ "$current" == "$udid" ]] || die "The booted iPhone changed. Rerun on your normal iPhone."

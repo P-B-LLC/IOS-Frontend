@@ -16,11 +16,14 @@ struct PlannerAccountAgenda: View {
     let onEdit: (PlannerEntry) -> Void
     let onOpenWorkout: (Weekday) -> Void
     let onSelectShared: ((CalendarMonthItem) -> Void)?
+    var googleItems: [GoogleCalendarProjection] = []
+    var onSelectGoogle: ((GoogleCalendarProjection.Key) -> Void)? = nil
 
     private struct Row: Identifiable {
         let item: CalendarMonthItem
         let own: PlannerEntry?
         let timing: CalendarAgendaTiming
+        var provider: GoogleCalendarProjection? = nil
         var id: String { item.id }
         var untimed: Bool { timing == .anytime }
         var upcoming: Bool {
@@ -37,7 +40,10 @@ struct PlannerAccountAgenda: View {
     }
 
     var body: some View {
-        let rows = entries.map { row(.own($0), own: $0) } + shared.map { row($0) }
+        let providerRows = googleItems.map {
+            Row(item: $0.item, own: nil, timing: $0.timing(day: day, now: now), provider: $0)
+        }
+        let rows = entries.map { row(.own($0), own: $0) } + shared.map { row($0) } + providerRows
         let earlier = PlannerAgendaOrder.ordered(rows.filter { $0.timing == .earlier }, time: { $0.item.time })
         let timed = PlannerAgendaOrder.ordered(rows.filter { !$0.untimed && $0.timing != .earlier }, time: { $0.item.time })
         let focus = timed.first { $0.timing == .happening && !$0.item.isComplete } ?? timed.first(where: \.upcoming)
@@ -105,7 +111,12 @@ struct PlannerAccountAgenda: View {
         let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                                               : AnyLayout(HStackLayout(spacing: 8))
         return layout {
-            if let time = PlannerDuration.minutesPastMidnight(row.item.time) {
+            if row.provider?.continues == true {
+                Text("Continues")
+                    .font(.community(.footnote, weight: .semibold))
+                    .frame(width: type.isAccessibilitySize ? nil : 64, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let time = PlannerDuration.minutesPastMidnight(row.item.time) {
                 Text(PlannerDuration.clockText(minutesPastMidnight: time))
                     .font(.community(.subheadline, weight: .semibold)).monospacedDigit()
                     .frame(width: type.isAccessibilitySize ? nil : 64, alignment: .leading)
@@ -139,6 +150,8 @@ struct PlannerAccountAgenda: View {
     private func content(_ row: Row) -> some View {
         if let entry = row.own {
             PlannerEntryRow(entry: entry, onEdit: { onEdit(entry) }, onOpenWorkout: onOpenWorkout, inAgenda: true)
+        } else if let provider = row.provider {
+            CalendarGoogleItemRow(projection: provider, onSelect: onSelectGoogle, inAgenda: true)
         } else {
             CalendarSharedItemRow(item: row.item, onSelect: onSelectShared, inAgenda: true)
         }

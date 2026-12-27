@@ -16,6 +16,7 @@ struct CalendarMonthItem: Identifiable {
     var schedulingTimezone: String? = nil
     var category: PlannerCategory? = nil
     var isEvent = false
+    var isGoogle = false
 
     static func own(_ entry: PlannerEntry) -> CalendarMonthItem {
         CalendarMonthItem(id: "own:" + (entry.serverID.map(String.init) ?? entry.id.uuidString),
@@ -26,12 +27,14 @@ struct CalendarMonthItem: Identifiable {
     }
 
     var compactTitle: String {
+        if isGoogle { return "G · " + title }
         guard let ownerLabel, !ownerLabel.isEmpty else { return title }
         return String(ownerLabel.prefix(1)) + ": " + title
     }
 
     var accessibilityTitle: String {
         var parts = [title]
+        if isGoogle { parts.append(String(localized: "Google Calendar", bundle: .app, locale: .app)) }
         if let ownerLabel, !ownerLabel.isEmpty { parts.insert(ownerLabel, at: 0) }
         if let schedulingTimezone, !schedulingTimezone.isEmpty { parts.append(schedulingTimezone) }
         return parts.joined(separator: " · ")
@@ -39,6 +42,7 @@ struct CalendarMonthItem: Identifiable {
 }
 
 enum CalendarMonthStyle {
+    static let googleColor = Color.repbaseDynamic(light: 0x2359AD, dark: 0x9FC4FF)
     static let surface = RepbaseTactileDesign.surface
     static let ink = RepbaseTactileDesign.ink
     static let secondary = RepbaseTactileDesign.secondaryText
@@ -64,12 +68,38 @@ struct CalendarSharedItemRow: View {
     var inAgenda = false
 
     var body: some View {
-        Button { onSelect?(item) } label: {
+        CalendarReadOnlyRow(item: item, inAgenda: inAgenda) { onSelect?(item) }
+            .disabled(onSelect == nil)
+    }
+}
+
+struct CalendarGoogleItemRow: View {
+    let projection: GoogleCalendarProjection
+    let onSelect: ((GoogleCalendarProjection.Key) -> Void)?
+    var inAgenda = false
+
+    var body: some View {
+        CalendarReadOnlyRow(item: projection.item, inAgenda: inAgenda, continues: projection.continues) {
+            onSelect?(projection.key)
+        }
+            .disabled(onSelect == nil)
+    }
+}
+
+private struct CalendarReadOnlyRow: View {
+    let item: CalendarMonthItem
+    let inAgenda: Bool
+    var continues = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             HStack(spacing: 8) {
                 if !inAgenda { RoundedRectangle(cornerRadius: 2).fill(item.color).frame(width: 4) }
-                Image(systemName: "person.crop.circle")
+                Image(systemName: item.isGoogle ? "calendar" : "person.crop.circle")
                     .font(.community(.title3)).foregroundStyle(item.color)
                     .frame(width: 36, height: 44)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title).font(.community(.subheadline, weight: .semibold))
                         .strikethrough(item.isComplete)
@@ -89,15 +119,17 @@ struct CalendarSharedItemRow: View {
             .contentShape(RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(RepbaseTactilePressStyle())
-        .disabled(onSelect == nil)
         .accessibilityHint("View only")
     }
 
     private var subtitle: String {
         var parts: [String] = []
+        if item.isGoogle { parts.append(String(localized: "Google Calendar", bundle: .app, locale: .app)) }
         if let owner = item.ownerLabel { parts.append(owner) }
         if inAgenda {
             if let minutes = item.durationMinutes { parts.append(PlannerDuration.label(minutes)) }
+        } else if continues {
+            parts.append(String(localized: "Continues", bundle: .app, locale: .app))
         } else if let minutes = PlannerDuration.minutesPastMidnight(item.time) {
             parts.append(PlannerDuration.clockText(minutesPastMidnight: minutes))
         } else { parts.append(String(localized: "Anytime", bundle: .app, locale: .app)) }

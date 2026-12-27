@@ -67,6 +67,19 @@
 	  built plist. Written this way Xcode expands the build setting, and CI
 	  checks that it still does.
 	-->
+	<key>RYTIVO_GOOGLE_CLIENT_ID</key>
+	<string>$(RYTIVO_GOOGLE_CLIENT_ID)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.pbllc.rytivo.google-calendar</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>$(RYTIVO_GOOGLE_SCHEME)</string>
+			</array>
+		</dict>
+	</array>
 	<key>REPBASE_API_URL</key>
 	<string>$(REPBASE_API_URL)</string>
 	<!--

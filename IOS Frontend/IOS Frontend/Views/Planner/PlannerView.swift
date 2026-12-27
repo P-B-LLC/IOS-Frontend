@@ -12,6 +12,7 @@ struct PlannerView: View {
     @Environment(PlannerStore.self) private var store
     @Environment(WorkoutStore.self) private var workoutStore
     @Environment(CycleStore.self) private var cycleStore
+    @Environment(GoogleCalendarStore.self) private var google: GoogleCalendarStore?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -33,6 +34,8 @@ struct PlannerView: View {
     var calendarControls: AnyView? = nil
     var invitationPreview: AnyView? = nil
     var onSelectShared: ((CalendarMonthItem) -> Void)? = nil
+    var googleItems: [GoogleCalendarProjection] = []
+    var onSelectGoogle: ((GoogleCalendarProjection.Key) -> Void)? = nil
 
     @State private var editor: PlannerEntryEditorView.Mode?
     @State private var categoryFilter: PlannerCategory?
@@ -112,17 +115,19 @@ struct PlannerView: View {
     }
 
     private func plannerContent(timeOfDay: HomeTimeOfDay, timelineHeight: CGFloat) -> some View {
-        ScrollViewReader { reader in
+        let previews = sharedMonthItems + googleItems.map(\.item)
+        let totals = additionalMonthCounts
+        return ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     PlannerWeekHeader(monthOpen: $monthOpen, showsOwn: showsOwnPlans,
-                                      shared: sharedMonthItems, sharedCounts: sharedMonthCounts,
+                                      shared: previews, sharedCounts: totals,
                                       clearedDate: clearedDate, completionPulse: completionPulse)
                         .id("planner.month")
                     if monthOpen {
                         PlannerMonthCalendar(clearedDate: clearedDate, completionPulse: completionPulse,
                             showsOwn: showsOwnPlans,
-                            additionalItems: sharedMonthItems, additionalCounts: sharedMonthCounts,
+                            additionalItems: previews, additionalCounts: totals,
                             onSelectDate: { date in
                                 store.select(date)
                                 monthOpen = false
@@ -237,6 +242,20 @@ struct PlannerView: View {
 
     // MARK: - The day
 
+    /// Sharing supplies authoritative counts even where it returned only two
+    /// previews. Add the private day slices once, solely for the visible grid.
+    private var additionalMonthCounts: [String: Int] {
+        var counts = Dictionary(grouping: sharedMonthItems, by: \.date).mapValues(\.count)
+        counts.merge(sharedMonthCounts) { _, total in total }
+        for event in googleItems { counts[event.key.day, default: 0] += 1 }
+        return counts
+    }
+
+    private var googleReadPendingOrFailed: Bool {
+        guard let google, google.configured else { return false }
+        return google.readIncomplete || google.issue != nil || google.isLoading
+    }
+
     /// Context for this day, not a separate destination below its task list.
     @ViewBuilder
     private func rotationStrip(timeOfDay: HomeTimeOfDay) -> some View {
@@ -267,7 +286,9 @@ struct PlannerView: View {
     private func daySection(timeOfDay: HomeTimeOfDay, timelineHeight: CGFloat) -> some View {
         let day = store.selectedDate
         let own = dayAgenda
-        let others = filteredSharedDayItems.filter { $0.date == PlannerStore.dateString(day) }
+        let date = PlannerStore.dateString(day)
+        let others = filteredSharedDayItems.filter { $0.date == date }
+        let provider = categoryFilter == nil ? googleItems.filter { $0.key.day == date } : []
         return VStack(alignment: .leading, spacing: 12) {
             if hasHiddenCalendars, let onOpenCalendars {
                 Button(action: onOpenCalendars) {
@@ -284,17 +305,20 @@ struct PlannerView: View {
             if store.isLoading || sharedIsLoading {
                 ProgressView("Loading your day…").font(.community(.footnote))
             }
+            if google?.configured == true { GoogleCalendarStatusView() }
             if !store.isLoading {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     PlannerAccountAgenda(
                         day: day, now: context.date, entries: own, shared: others, next: { nextPlan },
                         offerEmptyState: CalendarMonthPresentation.canShowFreeDay(
                             hasHiddenCalendars: hasHiddenCalendars || !showsOwnPlans, filtered: categoryFilter != nil,
-                            loading: sharedIsLoading, readFailed: sharedReadFailed || store.persistenceError != nil
+                            loading: sharedIsLoading,
+                            readFailed: sharedReadFailed || store.persistenceError != nil || googleReadPendingOrFailed
                         ),
                         invitation: invitationPreview, earlierOpen: $earlierOpen,
                         onEdit: { editor = .edit($0) }, onOpenWorkout: { openingDay = $0 },
-                        onSelectShared: onSelectShared
+                        onSelectShared: onSelectShared,
+                        googleItems: provider, onSelectGoogle: onSelectGoogle
                     )
                 }
                 if categoryFilter != nil {
@@ -332,7 +356,8 @@ struct PlannerView: View {
                     onChooseTime: { time in
                         initialTime = time
                         editor = .create(.event, day)
-                    }
+                    },
+                    googleItems: provider, onSelectGoogle: onSelectGoogle
                 ).frame(height: timelineHeight)
             }
             if showsOwnPlans { rotationStrip(timeOfDay: timeOfDay) }
@@ -349,6 +374,9 @@ struct PlannerView: View {
             date > key && store.entriesByDate[date]?.contains { !$0.isComplete && $0.time != nil } == true
         }.min()
         var candidates = sharedMonthItems.filter { !$0.isComplete && $0.date > key && $0.time != nil }
+        for event in googleItems where !event.continues && event.key.day > key && event.item.time != nil {
+            candidates.append(event.item)
+        }
         if let ownDay, let plans = store.entriesByDate[ownDay] {
             for entry in plans where !entry.isComplete && entry.time != nil { candidates.append(.own(entry)) }
         }

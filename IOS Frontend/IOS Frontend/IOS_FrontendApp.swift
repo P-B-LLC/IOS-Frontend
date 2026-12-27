@@ -19,6 +19,7 @@ struct IOS_FrontendApp: App {
 
     @State private var authentication: AuthenticationStore
     @State private var workoutStore: WorkoutStore
+    @State private var googleCalendar = GoogleCalendarStore(connection: GoogleCalendarOAuth())
     @State private var plannerStore: PlannerStore
     #if DEBUG
     @State private var calendarSharingStore = ProcessInfo.processInfo
@@ -142,6 +143,8 @@ struct IOS_FrontendApp: App {
                 .environment(authentication)
                 .environment(workoutStore)
                 .environment(plannerStore)
+                .environment(googleCalendar)
+                .onOpenURL { googleCalendar.handleRedirect($0) }
                 .environment(calendarSharingStore)
                 .environment(\.calendarSharing, calendarSharingStore)
                 .environment(foodTrackingStore)
@@ -231,6 +234,7 @@ private struct AppRootView: View {
     @Environment(AuthenticationStore.self) private var authentication
     @Environment(WorkoutStore.self) private var workoutStore
     @Environment(PlannerStore.self) private var plannerStore
+    @Environment(GoogleCalendarStore.self) private var googleCalendar
     @Environment(CalendarSharingStore.self) private var calendarSharingStore
     @Environment(FoodTrackingStore.self) private var foodTrackingStore
     @Environment(SocialProfileStore.self) private var socialProfileStore
@@ -718,6 +722,7 @@ private struct AppRootView: View {
 #endif
             authentication.onSessionEnded = { clearAccountState() }
             authentication.onAccountDeleted = { ownerID in
+                googleCalendar.deleteAccount(ownerID, origin: authentication.configuration.serverURL.absoluteString)
                 activityStore.deleteHealthConnectionPreferences(accountID: ownerID, origin: authentication.configuration.serverURL.absoluteString)
                 workoutStore.deleteAccountRecovery(ownerID: ownerID, origin: authentication.configuration.serverURL.absoluteString)
                 try? EditorDraftRecovery.shared.removeAccount(scope: .init(ownerID: ownerID, origin: authentication.configuration.serverURL.absoluteString))
@@ -737,6 +742,7 @@ private struct AppRootView: View {
                 return
             }
             guard case .signedIn(let user) = authentication.phase else { return }
+            googleCalendar.activate(user.id, origin: authentication.configuration.serverURL.absoluteString)
             EditorDraftRecovery.shared.scope = .init(ownerID: user.id, origin: authentication.configuration.serverURL.absoluteString)
             NotificationScheduler.shared.setAccount(user.id)
             await socialProfileStore.connect(
@@ -879,6 +885,7 @@ private struct AppRootView: View {
         NotificationScheduler.shared.setAccount(nil)
         workoutStore.disconnect()
         plannerStore.disconnect()
+        googleCalendar.endSession()
         calendarSharingStore.disconnect()
         socialProfileStore.disconnect()
         socialStore.disconnect()

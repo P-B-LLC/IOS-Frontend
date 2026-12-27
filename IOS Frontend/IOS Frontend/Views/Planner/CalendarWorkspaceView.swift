@@ -1,14 +1,18 @@
+import Foundation
 import SwiftUI
 
-/// Only the sharing read endpoints contribute to the shared grid and agenda.
+/// Shared grants and private provider rows meet only in the display layer.
 struct CalendarWorkspaceView: View {
     @Environment(PlannerStore.self) private var planner
     @Environment(CalendarSharingStore.self) private var sharing
+    @Environment(GoogleCalendarStore.self) private var google: GoogleCalendarStore?
+    @Environment(\.timeZone) private var timeZone
     @Environment(\.scenePhase) private var phase
     @State private var showingInvitations = false
     @State private var showingCalendars = false
     @State private var inboxInSettings = false
     @State private var selectedSharedPlan: SharedCalendarPlan?
+    @State private var selectedGoogle: GoogleCalendarProjection.Key?
     @State private var alignedRevision: UUID?
     @State private var navigationRevision = UUID()
 
@@ -28,7 +32,7 @@ struct CalendarWorkspaceView: View {
         #endif
     }
 
-    private var accountCalendar: some View {
+    private var plannerView: some View {
         PlannerView(
             showsOwnPlans: sharing.showsOwn,
             sharedMonthItems: visibleDays.flatMap(\.items).map(display),
@@ -36,15 +40,29 @@ struct CalendarWorkspaceView: View {
             sharedDayItems: sharing.dayItems.filter { $0.date == selectedDay && sharing.isVisible($0.owner.id) }.map(display),
             sharedIsLoading: sharing.isConnected && (sharing.isLoading || sharing.lastLoadedDay != selectedDay),
             sharedReadFailed: sharing.errorMessage != nil,
-            hasHiddenCalendars: !sharing.showsOwn || sharing.people.contains { !sharing.isVisible($0.id) },
+            hasHiddenCalendars: !sharing.showsOwn || sharing.people.contains { !sharing.isVisible($0.id) }
+                || google?.hasHiddenCalendar == true,
             onOpenCalendars: { showingCalendars = true },
             calendarControls: AnyView(calendarsButton),
             invitationPreview: invitationPreview,
             onSelectShared: { item in
                 selectedSharedPlan = sharing.dayItems.first { $0.id == item.sharedID && $0.date == selectedDay }
+            },
+            googleItems: GoogleCalendarProjection.visible(in: google),
+            onSelectGoogle: { key in
+                guard key.day == selectedDay, key.event(in: google) != nil else { return }
+                selectedGoogle = key
             }
         )
         .environment(\.calendarSharing, sharing)
+    }
+
+    private var accountCalendar: some View {
+        plannerView
+        .task(id: googleReadKey) {
+            guard phase == .active else { return }
+            await reloadGoogle()
+        }
         .task(id: readKey) {
             guard !Task.isCancelled else { return }
             // Restore the selected day once, without fighting subsequent month browsing.
@@ -67,6 +85,10 @@ struct CalendarWorkspaceView: View {
             showingCalendars = false
             inboxInSettings = false
             selectedSharedPlan = nil
+            selectedGoogle = nil
+        }
+        .onChange(of: selectedGoogleIsCurrent) { _, current in
+            if !current { selectedGoogle = nil }
         }
         .onChange(of: sharing.dayItems) { _, items in
             if let selectedSharedPlan {
@@ -99,9 +121,34 @@ struct CalendarWorkspaceView: View {
                 SharedCalendarPlanView(plan: current)
             }
         }
+        .sheet(item: $selectedGoogle) { key in
+            GoogleCalendarDetail(key: key)
+        }
     }
 
     private var selectedDay: String { PlannerStore.dateString(planner.selectedDate) }
+
+    private var selectedGoogleIsCurrent: Bool {
+        guard let selectedGoogle else { return true }
+        return selectedGoogle.day == selectedDay && selectedGoogle.event(in: google) != nil
+    }
+
+    // Google reads follow the visible month, not day taps, invitations or
+    // sharing refreshes. SwiftUI cancels a superseded task on key changes.
+    private struct GoogleReadKey: Equatable {
+        let month: Date
+        let zoneID: String
+        let revision: UUID
+        let active: Bool
+        let visible: Bool
+    }
+
+    private var googleReadKey: GoogleReadKey? {
+        guard let google, google.configured else { return nil }
+        let first = Calendar.current.dateInterval(of: .month, for: planner.visibleMonth)?.start
+        return GoogleReadKey(month: first ?? planner.visibleMonth, zoneID: timeZone.identifier, revision: google.revision,
+                             active: phase == .active, visible: google.isVisible)
+    }
 
     private var visibleDays: [SharedCalendarMonthDay] {
         #if DEBUG
@@ -134,8 +181,14 @@ struct CalendarWorkspaceView: View {
 
     private func reloadCalendar() async {
         async let own: Void = planner.refreshScheduledWorkouts()
+        async let provider: Void = reloadGoogle(force: true)
         await reloadSharing()
-        await own
+        _ = await (own, provider)
+    }
+
+    private func reloadGoogle(force: Bool = false) async {
+        guard !Task.isCancelled, let google, google.configured, google.isVisible else { return }
+        await google.refresh(month: planner.visibleMonth, force: force)
     }
 
     private func reloadSharing() async {
@@ -187,6 +240,7 @@ struct CalendarWorkspaceView: View {
                 }
                 Text("Hiding a calendar leaves the plans and permissions unchanged.")
                     .font(.community(.footnote)).foregroundStyle(.secondary)
+                if google?.configured == true { GoogleCalendarSettingsLink() }
                 if sharing.isLoading { ProgressView("Checking invitations…") }
             }.padding(20)
         }
@@ -197,7 +251,11 @@ struct CalendarWorkspaceView: View {
                 Button("Done") { showingCalendars = false }
             }
         }
-        .refreshable { await reloadSharing() }
+        .refreshable {
+            async let provider: Void = reloadGoogle(force: true)
+            await reloadSharing()
+            await provider
+        }
     }
 
     private func sourceButton(_ title: Text, visible: Bool, action: @escaping () -> Void) -> some View {
