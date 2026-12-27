@@ -4,6 +4,10 @@ Based on `work/calendar-rcal-01` at `45904654d822f0f05cd91103e97dd3fd10eb8624`. 
 
 ## Run locally on a Mac
 
+Run `bash Scripts/preview-calendar-lab.sh` from the repository root. The script builds Debug, verifies the offline origin and sample files, then creates or reuses a dedicated **Rytivo Calendar Lab** iPhone on an installed compatible runtime. It stores that simulator ID in `.build/calendar-lab/simulator-uuid`. Other simulators can stay open. Run the script again after pulling changes. Opening Rytivo from its icon skips the preview launch argument.
+
+### Manual Xcode alternative and checks
+
 1. Open `IOS Frontend/IOS Frontend.xcodeproj` in Xcode with the project’s iOS 26.5 SDK or newer. Select the **IOS Frontend** app scheme, Debug and an iPhone simulator. Use an isolated simulator with synthetic data.
 2. In Run → Arguments Passed On Launch, add exactly `-RYTIVOCalendarLab`. Launch. The Debug dispatcher chooses a separate SwiftUI App before constructing the normal app or starting session restoration. No other preview flag is necessary.
 3. The clock is fixed to Wednesday, January 13, 2027 at 1:25 PM Chicago. The system status bar remains the simulator’s own. Primary starts connected for the reference schedule. Google rows come from `Bundle.main` → `Resources/calendar-day.json` with a built-in fallback if absent or invalid. Xcode’s synchronized folder includes the supplied resource and Swift files. Confirm target membership on Mac. Calendars → Try a scenario reports fallback use.
