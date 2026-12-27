@@ -2,16 +2,20 @@
 
 Based on `work/calendar-rcal-01` at `45904654d822f0f05cd91103e97dd3fd10eb8624`. Local prototype. No credentials, API changes, external sends or persistent planner writes.
 
-## Run locally on a Mac
+## Signed-in Calendar
+
+For your actual account, use the usual simulator with the normal testing build via bash Scripts/run-account-calendar.sh. The normal app opens your account’s planner. The offline lab is a separate opt-in build. Its launch argument has no effect in normal Debug or Release builds. Only the lab simulates Google Calendar.
+
+## Run the isolated lab locally on a Mac
 
 Run `bash Scripts/preview-calendar-lab.sh` from the repository root. The script builds Debug, verifies the offline origin and sample files, then creates or reuses a dedicated **Rytivo Calendar Lab** iPhone on an installed compatible runtime. It stores that simulator ID in `.build/calendar-lab/simulator-uuid`. Other simulators can stay open. Run the script again after pulling changes. Opening Rytivo from its icon skips the preview launch argument.
 
 ### Manual Xcode alternative and checks
 
 1. Open `IOS Frontend/IOS Frontend.xcodeproj` in Xcode with the project’s iOS 26.5 SDK or newer. Select the **IOS Frontend** app scheme, Debug and an iPhone simulator. Use an isolated simulator with synthetic data.
-2. In Run → Arguments Passed On Launch, add exactly `-RYTIVOCalendarLab`. Launch. The Debug dispatcher chooses a separate SwiftUI App before constructing the normal app or starting session restoration. No other preview flag is necessary.
+2. For a manual lab build only, append RYTIVO_CALENDAR_LAB to the Debug active compilation conditions for the app and its UI tests, and clear the app’s two Debug fixture exclusions locally. Keep DEBUG enabled. In Run → Arguments Passed On Launch, add exactly `-RYTIVOCalendarLab`. Launch. The Debug dispatcher chooses a separate SwiftUI App before constructing the normal app or starting session restoration. No other preview flag is necessary.
 3. The clock is fixed to Wednesday, January 13, 2027 at 1:25 PM Chicago. The system status bar remains the simulator’s own. Primary starts connected for the reference schedule. Google rows come from `Bundle.main` → `Resources/calendar-day.json` with a built-in fallback if absent or invalid. Xcode’s synchronized folder includes the supplied resource and Swift files. Confirm target membership on Mac. Calendars → Try a scenario reports fallback use.
-4. Calendars → Original calendar opens the existing UI with disconnected preview stores. Its built-in sample data uses device dates and differs from the lab schedule. Return with Back to Calendar Lab. Quit to discard lab state. Remove the launch argument to restore normal Debug startup. Release excludes the lab Swift code. The fixture is an ordinary synchronized resource and could ship unless excluded before release.
+4. Calendars → Original calendar opens the existing UI with disconnected preview stores. Its built-in sample data uses device dates and differs from the lab schedule. Return with Back to Calendar Lab. Quit to discard lab state. Remove the launch argument to restore normal Debug startup. Release excludes the lab Swift code. The ordinary Debug and Release configurations exclude both lab fixtures. Restore the manual overrides when done.
 5. To run only the six isolated UI checks, select `RytivoUITests/CalendarSandboxUITests` in Test Navigator with a Debug build. The tests add the flag themselves. They include screenshot attachments for a Mac run. Avoid the separate signed-in E2E suite.
 
 ## Walkthrough for simulator QA

@@ -10,7 +10,7 @@ import RepbaseAPI
 import SwiftUI
 import UIKit
 
-#if !DEBUG
+#if !DEBUG || !RYTIVO_CALENDAR_LAB
 @main
 #endif
 struct IOS_FrontendApp: App {

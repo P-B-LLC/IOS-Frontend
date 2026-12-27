@@ -1,37 +1,8 @@
-#if DEBUG
+#if DEBUG && RYTIVO_CALENDAR_LAB
 import SwiftUI
 
-enum CalendarSandboxStyle {
-    static let ink = Color.repbaseDynamic(light: 0x292422, dark: 0xFFF4EC)
-    static let subtle = Color.repbaseDynamic(light: 0x704A39, dark: 0xE6BDA7)
-    static let peach = Color.repbaseDynamic(light: 0xF8DFC9, dark: 0x38271F)
-    static let soft = Color.repbaseDynamic(light: 0xFFF2E9, dark: 0x402D23)
-    static let canvas = Color(.systemBackground)
-    static let orange = Color(hex: 0xFF681E)
-    static let violet = Color.repbaseDynamic(light: 0x62488F, dark: 0xDCC7FF)
-    static let lilac = Color.repbaseDynamic(light: 0xF0EAF8, dark: 0x30283F)
-}
-
-struct CalendarSandboxButton: ButtonStyle {
-    var primary = false
-    var soft = false
-    var fill = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.community(.footnote, weight: .medium))
-            .multilineTextAlignment(.center)
-            .foregroundStyle(primary ? CalendarSandboxStyle.canvas : CalendarSandboxStyle.ink)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            .frame(maxWidth: fill ? .infinity : nil, minHeight: 44)
-            .background(primary ? CalendarSandboxStyle.ink :
-                        (soft ? CalendarSandboxStyle.soft : CalendarSandboxStyle.canvas),
-                        in: RoundedRectangle(cornerRadius: 14))
-            .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.72 : 1)
-    }
-}
+typealias CalendarSandboxStyle = CalendarAgendaStyle
+typealias CalendarSandboxButton = CalendarAgendaButton
 
 struct CalendarSandboxView: View {
     typealias Clock = CalendarSandboxClock

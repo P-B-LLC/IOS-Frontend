@@ -1,4 +1,4 @@
-#if DEBUG
+#if DEBUG && RYTIVO_CALENDAR_LAB
 import SwiftUI
 
 struct CalendarSandboxEditor: View {
@@ -199,7 +199,7 @@ struct CalendarSandboxEditor: View {
                 Text(cleanTitle).font(.community(.headline))
                 Text(CalendarSandboxClock.display(draft.start, draft.untimed ? "EEEEyMMMMd" : "EEEyMMMdjm"))
             }
-            Section("Invite") {
+            Section {
                 ForEach(store.followers.filter { people.contains($0.id) }) { person in
                     Label(person.name, systemImage: "person")
                 }
@@ -212,6 +212,8 @@ struct CalendarSandboxEditor: View {
                 }
                 if scope == .series { Text("Earlier occurrences stay private.") }
                 Button("Change event or people") { reviewing = false }
+            } header: {
+                Text("Invite")
             } footer: {
                 Text("Your friend can see this plan and its schedule. Notes and your other calendars stay private.")
             }

@@ -38,6 +38,26 @@ struct PlannerEntryEditorView: View {
     /// repeating task asks about before it is answered.
     var onDeleted: ((PlannerEntry, Bool) -> Void)?
 
+    /// The server response, including its stable ID and actual occurrence date.
+    /// In the invitation flow, reveal it once the review or retry sheet closes.
+    private let onCommitted: ((PlannerEntry) -> Void)?
+    @Environment(PlannerStore.self) private var planner: PlannerStore?
+    @FocusState private var titleFocused: Bool
+    @State private var showsMore = false
+    @State private var committedEntry: PlannerEntry?
+    @State private var editorAccount: Account?
+
+    private struct Account: Equatable {
+        let planner: UUID?
+        let sharing: UUID?
+        let scope: EditorDraftRecovery.Scope?
+    }
+
+    private var currentAccount: Account {
+        Account(planner: planner?.connectionRevision, sharing: calendarSharing?.connectionRevision,
+                scope: EditorDraftRecovery.shared.scope)
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.calendarSharing) private var calendarSharing
     @State private var isSaving = false
@@ -123,12 +143,15 @@ struct PlannerEntryEditorView: View {
         mode: Mode,
         workouts: [WorkoutSummary] = [],
         onSaved: ((PlannerEntry, [String]) async -> String?)? = nil,
-        onDeleted: ((PlannerEntry, Bool) -> Void)? = nil
+        onDeleted: ((PlannerEntry, Bool) -> Void)? = nil,
+        initialTime: Date? = nil,
+        onCommitted: ((PlannerEntry) -> Void)? = nil
     ) {
         self.mode = mode
         self.workouts = workouts
         self.onSaved = onSaved
         self.onDeleted = onDeleted
+        self.onCommitted = onCommitted
 
         switch mode {
         case .create(let kind, let day):
@@ -142,8 +165,9 @@ struct PlannerEntryEditorView: View {
             _date = State(initialValue: day)
             // An event happens at a time, so it starts with one filled in; a
             // task often only needs a day.
-            _hasTime = State(initialValue: kind == .event)
-            _time = State(initialValue: Self.defaultTime(on: day))
+            _hasTime = State(initialValue: kind == .event || initialTime != nil)
+            let slot = initialTime.flatMap { Self.time(from: Self.timeString(from: $0), on: day) }
+            _time = State(initialValue: slot ?? Self.defaultTime(on: day))
         case .edit(let entry):
             _draft = State(initialValue: entry)
             let day = Self.date(from: entry.date) ?? Date()
@@ -171,41 +195,37 @@ struct PlannerEntryEditorView: View {
                         showsSaveAction: false
                     )
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(draft.kind == .task ? "A little plan. A clearer day." : "Make time for what matters.")
-                            .font(.community(.title2, weight: .bold))
-                        Text(
-                            draft.kind == .task
-                                ? "Name it now. Add details only if you need them."
-                                : "Events have a time, not a completion checkbox."
-                        )
-                        .font(.community(.subheadline))
-                        .foregroundStyle(timeOfDay.canvasSecondaryText)
-                    }
-
-                    editorialNameAndType(timeOfDay: timeOfDay)
-                    Button { showsColorPicker = true } label: {
-                        HStack {
-                            Label("Choose a color", systemImage: "paintpalette")
-                            Spacer()
-                            if let color = draft.color { Text(color.title) }
-                            Image(systemName: "chevron.forward").accessibilityHidden(true)
+                    titleField(timeOfDay: timeOfDay)
+                    if !isEditing, draft.serverID == nil, draft.kind == .event,
+                       let calendarSharing, calendarSharing.isConnected {
+                        Button {
+                            titleFocused = false
+                            calendarShareEntry = preparedEntry
+                        } label: {
+                            Label("Invite people", systemImage: "person.badge.plus")
+                                .font(.community(.subheadline, weight: .semibold))
+                                .frame(maxWidth: .infinity, minHeight: 44)
                         }
-                        .font(.community(.subheadline))
-                        .foregroundStyle(draft.displayColor)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 44)
-                        .background(RoundedRectangle(cornerRadius: 22)
-                            .strokeBorder(draft.displayColor, lineWidth: 1))
+                        .buttonStyle(.bordered)
+                        .disabled(!canSave || !calendarSharing.isSupported)
                     }
-                    .buttonStyle(RepbaseTactilePressStyle())
                     editorialDetails(timeOfDay: timeOfDay)
                     if draft.kind == .task {
                         editorialSteps(timeOfDay: timeOfDay)
                             .plannerSurface(soft: true)
                     }
 
-                    advancedOptions(timeOfDay: timeOfDay)
+                    repeatOptions(timeOfDay: timeOfDay)
+                    if isEditing || draft.kind == .task {
+                        advancedOptions(timeOfDay: timeOfDay)
+                    } else {
+                        DisclosureGroup("More options", isExpanded: $showsMore) {
+                            advancedOptions(timeOfDay: timeOfDay)
+                        }
+                        .font(.community(.subheadline, weight: .semibold))
+                        .tint(PlannerStyle.accentText)
+                        .padding(.vertical, 8)
+                    }
 
                     if case .edit(let entry) = mode {
                         // Only an entry the server already knows about. A
@@ -282,8 +302,9 @@ struct PlannerEntryEditorView: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 28)
-                .disabled(isSaving)
+                .disabled(isSaving || draftSaved)
             }
+            .scrollDismissesKeyboard(.interactively)
             .scrollIndicators(.hidden)
             .toolbar(.hidden, for: .navigationBar)
             .homeTimeScreen(timeOfDay)
@@ -301,10 +322,40 @@ struct PlannerEntryEditorView: View {
                 PlannerColorPicker(selection: $draft.color, title: draft.title, fallback: draft.category.tint)
             }
             .sheet(item: $calendarShareEntry, onDismiss: {
-                Task { await loadSharingStatus() }
+                if draftSaved {
+                    if editorAccount == currentAccount, let committedEntry { onCommitted?(committedEntry) }
+                    dismiss()
+                } else if isEditing {
+                    Task { await loadSharingStatus() }
+                }
             }) { entry in
-                if let calendarSharing { CalendarShareSheet(entry: entry).environment(calendarSharing) }
+                if let calendarSharing {
+                    if isEditing {
+                        CalendarShareSheet(entry: entry).environment(calendarSharing)
+                    } else {
+                        CalendarShareSheet(entry: entry, saveBeforeSending: {
+                            await commit(entry, steps: [])
+                        }).environment(calendarSharing)
+                    }
+                }
             }
+            .onChange(of: draft.kind) { _, kind in
+                if !draft.category.suits(kind) { draft.category = .other }
+                if kind == .event { hasTime = true }
+            }
+            .onAppear {
+                guard editorAccount == nil else { return }
+                editorAccount = currentAccount
+                titleFocused = !isEditing
+            }
+            .onChange(of: currentAccount) { _, account in
+                guard let editorAccount, account != editorAccount else { return }
+                calendarShareEntry = nil
+                committedEntry = nil
+                sharedRecipients = []
+                dismiss()
+            }
+            .interactiveDismissDisabled(isSaving)
             .task { await loadSharingStatus() }
             .fullScreenCover(item: $sharedEntry) { shared in
                 NavigationStack {
@@ -320,33 +371,19 @@ struct PlannerEntryEditorView: View {
         }
     }
 
-    private func editorialNameAndType(timeOfDay: HomeTimeOfDay) -> some View {
-        VStack(alignment: .leading, spacing: 17) {
-            Picker("Type", selection: $draft.kind) {
-                ForEach(PlannerKind.allCases) { kind in
-                    Text(kind.title).tag(kind)
-                }
-            }
-            .pickerStyle(.segmented)
-            .onChange(of: draft.kind) { _, kind in
-                if !draft.category.suits(kind) { draft.category = .other }
-                if kind == .event { hasTime = true }
-            }
-
-            Text(draft.kind == .task ? "TASK NAME" : "EVENT NAME")
-                .font(.community(.caption2, weight: .bold))
-                .foregroundStyle(timeOfDay.canvasSecondaryText)
-            TextField(
-                draft.kind == .task ? "What needs doing?" : "What is happening?",
-                text: $draft.title
-            )
+    private func titleField(timeOfDay: HomeTimeOfDay) -> some View {
+        TextField(
+            draft.kind == .task ? "What needs doing?" : "What is happening?",
+            text: $draft.title
+        )
             .font(.community(.title2, weight: .semibold))
             .foregroundStyle(timeOfDay.canvasPrimaryText)
             .textInputAutocapitalization(.sentences)
+            .focused($titleFocused)
+            .submitLabel(.done)
+            .onSubmit(save)
             .padding(.vertical, 10)
             .overlay(alignment: .bottom) { Divider() }
-
-        }
     }
 
     private func loadSharingStatus() async {
@@ -362,9 +399,9 @@ struct PlannerEntryEditorView: View {
         }
     }
 
-    private func advancedOptions(timeOfDay: HomeTimeOfDay) -> some View {
+    private func repeatOptions(timeOfDay: HomeTimeOfDay) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if !isEditing {
+            if !isEditing && draft.serverID == nil {
                 DisclosureGroup(isExpanded: $showsRepeatOptions) {
                     editorialRepeat(timeOfDay: timeOfDay)
                 } label: {
@@ -380,6 +417,77 @@ struct PlannerEntryEditorView: View {
                 Text("Earlier dates stay unchanged. Sharing permissions are not changed by choosing a color.")
                     .font(.community(.caption)).foregroundStyle(timeOfDay.canvasSecondaryText)
             }
+        }
+        .tint(PlannerStyle.accentText)
+    }
+
+    private func advancedOptions(timeOfDay: HomeTimeOfDay) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("Type", selection: $draft.kind) {
+                ForEach(PlannerKind.allCases) { kind in
+                    Text(kind.title).tag(kind)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            Button { showsColorPicker = true } label: {
+                HStack {
+                    Label("Choose a color", systemImage: "paintpalette")
+                    Spacer()
+                    if let color = draft.color { Text(color.title) }
+                    Image(systemName: "chevron.forward").accessibilityHidden(true)
+                }
+                .font(.community(.subheadline))
+                .foregroundStyle(draft.displayColor)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .background(RoundedRectangle(cornerRadius: 22)
+                    .strokeBorder(draft.displayColor, lineWidth: 1))
+            }
+            .buttonStyle(RepbaseTactilePressStyle())
+            HStack {
+                Text("Category").font(.community(.subheadline))
+                Spacer()
+                Menu {
+                    ForEach(PlannerCategory.available(for: draft.kind)) { category in
+                        Button {
+                            draft.category = category
+                        } label: {
+                            Label(category.title, systemImage: category.symbolName)
+                        }
+                    }
+                } label: {
+                    Label(draft.category.title, systemImage: draft.category.symbolName)
+                        .font(.community(.subheadline, weight: .bold))
+                        .foregroundStyle(timeOfDay.accent)
+                }
+            }
+            .padding(.vertical, 13)
+            .overlay(alignment: .bottom) { Divider() }
+
+
+            if draft.category == .workout {
+                HStack {
+                    Text("Workout").font(.community(.subheadline))
+                    Spacer()
+                    Picker("Workout", selection: $draft.workoutID) {
+                        Text("None").tag(Int?.none)
+                        ForEach(workouts) { workout in
+                            Text(workout.name).tag(Int?.some(workout.id))
+                        }
+                    }
+                    .labelsHidden()
+                    .onChange(of: draft.workoutID) { _, newValue in
+                        guard draft.title.trimmingCharacters(in: .whitespaces).isEmpty,
+                              let id = newValue,
+                              let match = workouts.first(where: { $0.id == id }) else { return }
+                        draft.title = match.name
+                    }
+                }
+                .padding(.vertical, 13)
+                .overlay(alignment: .bottom) { Divider() }
+            }
+
             Picker("Priority", selection: $draft.priority) {
                 ForEach(PlannerPriority.offered) { priority in Text(priority.title).tag(priority) }
             }
@@ -439,52 +547,7 @@ struct PlannerEntryEditorView: View {
 
     private func editorialDetails(timeOfDay: HomeTimeOfDay) -> some View {
         VStack(alignment: .leading, spacing: 13) {
-            Text("SCHEDULE").font(.community(.caption2, weight: .bold))
-                .foregroundStyle(timeOfDay.canvasSecondaryText)
             VStack(spacing: 0) {
-                HStack {
-                    Text("Category").font(.community(.subheadline))
-                    Spacer()
-                    Menu {
-                        ForEach(PlannerCategory.available(for: draft.kind)) { category in
-                            Button {
-                                draft.category = category
-                            } label: {
-                                Label(category.title, systemImage: category.symbolName)
-                            }
-                        }
-                    } label: {
-                        Label(draft.category.title, systemImage: draft.category.symbolName)
-                            .font(.community(.subheadline, weight: .bold))
-                            .foregroundStyle(timeOfDay.accent)
-                    }
-                }
-                .padding(.vertical, 13)
-                .overlay(alignment: .bottom) { Divider() }
-
-
-                if draft.category == .workout {
-                    HStack {
-                        Text("Workout").font(.community(.subheadline))
-                        Spacer()
-                        Picker("Workout", selection: $draft.workoutID) {
-                            Text("None").tag(Int?.none)
-                            ForEach(workouts) { workout in
-                                Text(workout.name).tag(Int?.some(workout.id))
-                            }
-                        }
-                        .labelsHidden()
-                        .onChange(of: draft.workoutID) { _, newValue in
-                            guard draft.title.trimmingCharacters(in: .whitespaces).isEmpty,
-                                  let id = newValue,
-                                  let match = workouts.first(where: { $0.id == id }) else { return }
-                            draft.title = match.name
-                        }
-                    }
-                    .padding(.vertical, 13)
-                    .overlay(alignment: .bottom) { Divider() }
-                }
-
                 HStack {
                     Text("Date").font(.community(.subheadline))
                     Spacer()
@@ -807,6 +870,7 @@ struct PlannerEntryEditorView: View {
     }
 
     private var canSave: Bool {
+        guard !draftSaved else { return false }
         guard !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         // A custom interval outside the bounds is refused by the server, so
         // Save is not offered for one.
@@ -817,7 +881,7 @@ struct PlannerEntryEditorView: View {
         return true
     }
 
-    private func save() {
+    private var preparedEntry: PlannerEntry {
         var saved = draft
         saved.title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
         saved.date = PlannerStore.dateString(date)
@@ -829,7 +893,7 @@ struct PlannerEntryEditorView: View {
         // Create-only. Sent as the day after the last one
         // wanted, because the server treats the end as the first day it no
         // longer applies.
-        if !isEditing, repeatDays != 0 {
+        if !isEditing, saved.serverID == nil, repeatDays != 0 {
             saved.repeatEveryDays = repeatDays == weekdayRepeatTag ? nil : repeatInterval
             saved.repeatOnWeekdays = repeatDays == weekdayRepeatTag ? selectedRepeatWeekdays.sorted() : nil
             saved.repeatEndsOn = repeatHasEnd ? PlannerStore.dateString(repeatEnds) : nil
@@ -840,14 +904,55 @@ struct PlannerEntryEditorView: View {
         if saved.kind == .event { saved.isComplete = false }
         if !saved.category.suits(saved.kind) { saved.category = .other }
         if saved.category != .workout { saved.workoutID = nil }
-        guard !isSaving, let onSaved else { return }
+        return saved
+    }
+
+    private func save() {
+        guard canSave, !isSaving, calendarShareEntry == nil else { return }
+        titleFocused = false
+        let saved = preparedEntry
+        let steps = saved.kind == .task ? stepsToSave : []
+        Task {
+            let result = await commit(saved, steps: steps)
+            guard editorAccount == currentAccount else { return }
+            if let error = result.error {
+                saveError = error
+            } else {
+                if let entry = result.entry { onCommitted?(entry) }
+                dismiss()
+            }
+        }
+    }
+
+    /// Both submission paths use the same validated payload. Only the separate
+    /// review in CalendarShareSheet can authorize an invitation.
+    private func commit(_ saved: PlannerEntry, steps: [String]) async -> (entry: PlannerEntry?, error: String?) {
+        guard !isSaving, !draftSaved else { return (nil, SaveFailure.alreadySaving) }
+        guard editorAccount == currentAccount, !Task.isCancelled else { return (nil, SaveFailure.notConnected) }
         isSaving = true
         saveError = nil
-        Task {
-            defer { isSaving = false }
-            if let problem = await onSaved(saved, saved.kind == .task ? stepsToSave : []) { saveError = problem }
-            else { draftSaved = true; dismiss() }
+        defer { isSaving = false }
+        let receipt = PlannerEditorReceipt(draftID: saved.id)
+        let problem = await PlannerEditorReceipt.$current.withValue(receipt) { () async -> String? in
+            if let onSaved { return await onSaved(saved, steps) }
+            guard let planner else { return SaveFailure.notConnected }
+            return await planner.saveReportingFailure(saved, steps: steps)
         }
+        guard editorAccount == currentAccount else { return (nil, SaveFailure.notConnected) }
+        if let problem {
+            if let parent = receipt.entry, !receipt.failedSteps.isEmpty {
+                // The parent exists. Keep only failed steps for a retry and
+                // checkpoint the server ID so another create is impossible.
+                draft = parent
+                newSteps = receipt.failedSteps
+                stepDraft = ""
+                if let firstDay = Self.date(from: parent.date) { date = firstDay }
+            }
+            return (nil, problem)
+        }
+        committedEntry = receipt.entry
+        draftSaved = true
+        return (receipt.entry, nil)
     }
 
     private var isEditing: Bool {
@@ -870,7 +975,7 @@ struct PlannerEntryEditorView: View {
     private var saveButtonTitle: LocalizedStringKey {
         if isSaving { return "Saving…" }
         if isEditing { return "Save changes" }
-        return draft.kind == .event ? "Add event" : "Add task"
+        return draft.kind == .event ? "Save" : "Add task"
     }
 
     // MARK: - Date and time conversion
@@ -879,7 +984,7 @@ struct PlannerEntryEditorView: View {
     // from calendar components rather than a formatter, which would otherwise
     // drift with the device locale.
 
-    private static func date(from value: String) -> Date? {
+    static func date(from value: String) -> Date? {
         let parts = value.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
         return Calendar.current.date(

@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 /// Followers-only invitation flow. Review is a separate explicit step before
@@ -6,6 +7,45 @@ struct CalendarShareSheet: View {
     @Environment(CalendarSharingStore.self) private var sharing
     @Environment(\.dismiss) private var dismiss
     let entry: PlannerEntry
+    /// Only the create flow supplies a writer. The ordinary saved-item sheet
+    /// retains its existing initializer, management and privacy controls.
+    var saveBeforeSending: (@MainActor () async -> (entry: PlannerEntry?, error: String?))? = nil
+    @Environment(PlannerStore.self) private var planner: PlannerStore?
+    @State private var created: PlannerEntry?
+    @State private var missingReceipt = false
+    @State private var checkDelivery = false
+    @State private var account: Account?
+
+    private struct Account: Equatable {
+        let sharing: UUID
+        let planner: UUID?
+        let scope: EditorDraftRecovery.Scope?
+    }
+
+    private var currentAccount: Account {
+        Account(sharing: sharing.connectionRevision, planner: planner?.connectionRevision,
+                scope: EditorDraftRecovery.shared.scope)
+    }
+
+    private var validAccount: Bool { account == currentAccount && sharing.isConnected }
+    private var target: PlannerEntry { created ?? entry }
+    private var needsSave: Bool { saveBeforeSending != nil && created == nil && !missingReceipt }
+    private var offersSeries: Bool {
+        target.isRepeating || (needsSave && (entry.repeatEveryDays != nil || !(entry.repeatOnWeekdays ?? []).isEmpty))
+    }
+
+    private var actionTitle: LocalizedStringKey {
+        if isSaving { return needsSave ? "Saving…" : "Sending invitations…" }
+        if !review { return "Review invitation" }
+        if needsSave { return "Save & send" }
+        return checkDelivery ? "Retry invitations" : "Send invitations"
+    }
+
+    private var displayedDate: String {
+        guard needsSave, let weekdays = entry.repeatOnWeekdays, !weekdays.isEmpty,
+              let date = PlannerEntryEditorView.date(from: entry.date) else { return target.date }
+        return PlannerStore.dateString(PlannerRepeatWeekday.firstDate(onOrAfter: date, days: Set(weekdays)))
+    }
     @State private var search = ""
     @State private var people: [CalendarSharePerson] = []
     @State private var selected: [Int: CalendarSharePerson] = [:]
@@ -24,8 +64,12 @@ struct CalendarShareSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text(entry.title).font(.community(.title2, weight: .bold))
-                    Text(entry.date).font(.community(.subheadline)).foregroundStyle(.secondary)
+                    if created != nil && !sentSuccessfully {
+                        Label("Event saved", systemImage: "checkmark.circle.fill")
+                            .font(.community(.subheadline, weight: .semibold))
+                    }
+                    Text(target.title).font(.community(.title2, weight: .bold))
+                    scheduleSummary
                     if sentSuccessfully {
                         Label("Invitations sent", systemImage: "checkmark.circle.fill")
                         Text("Your followers choose whether to show this plan in their calendars.")
@@ -58,13 +102,18 @@ struct CalendarShareSheet: View {
                         }
                         if isLoading { ProgressView() }
                         if people.isEmpty && !isLoading {
-                            Text("No eligible followers found.").foregroundStyle(.secondary)
+                            if error == nil {
+                                Text("No eligible followers found.").foregroundStyle(.secondary)
+                            } else {
+                                Button("Retry") { Task { await loadPeople(page: nil) } }
+                                    .frame(minHeight: 44)
+                            }
                         }
                         if let nextPage {
                             Button("Load more") { Task { await loadPeople(page: nextPage) } }
                                 .disabled(isLoading).frame(minHeight: 44)
                         }
-                        if entry.isRepeating {
+                        if offersSeries {
                             Picker("Share which dates?", selection: $scope) {
                                 ForEach(CalendarShareScope.allCases) { Text($0.title).tag($0) }
                             }.pickerStyle(.inline)
@@ -73,9 +122,9 @@ struct CalendarShareSheet: View {
                         if !sent.filter(\.isActive).isEmpty { management }
                     }
                     if let error { Text(error).foregroundStyle(.red).font(.community(.footnote)) }
-                }.padding(24)
+                }.padding(24).disabled(isSaving || missingReceipt)
             }
-            .navigationTitle(review ? "Review invitation" : "Share item")
+            .navigationTitle(review ? "Review invitation" : (needsSave ? "Invite people" : "Share item"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -84,20 +133,33 @@ struct CalendarShareSheet: View {
             }
             .searchable(text: $search, prompt: "Search name or username")
             .safeAreaInset(edge: .bottom) {
-                if !sentSuccessfully {
-                    Button(review ? "Send invitations" : "Review invitation") {
-                        if review { Task { await send() } } else { review = true }
+                if !sentSuccessfully && !missingReceipt {
+                    Button(actionTitle) {
+                        if review { Task { await send() } } else { error = nil; review = true }
                     }
                     .buttonStyle(RepbasePrimaryButtonStyle())
-                    .disabled(selected.isEmpty || isSaving)
+                    .disabled(selected.isEmpty || isSaving || !validAccount)
                     .padding().background(Color(.systemBackground))
                 }
+            }
+            .onAppear { if account == nil { account = currentAccount } }
+            .onChange(of: currentAccount) { _, value in
+                guard let account, account != value else { return }
+                selected = [:]
+                people = []
+                sent = []
+                confirmReinvite = false
+                privacyScope = nil
+                dismiss()
             }
             .task(id: search) {
                 do { try await Task.sleep(for: .milliseconds(300)); await loadPeople(page: nil) }
                 catch {}
             }
-            .task { await loadSent() }
+            .task {
+                if account == nil { account = currentAccount }
+                await loadSent()
+            }
             .confirmationDialog("Re-invite previously declined or removed followers?", isPresented: $confirmReinvite,
                                 titleVisibility: .visible) {
                 Button("Send invitations") { Task { await send(reinvite: true) } }
@@ -117,6 +179,32 @@ struct CalendarShareSheet: View {
             .tint(RepbaseTactileDesign.accentText)
             .interactiveDismissDisabled(isSaving)
         }
+    }
+
+    private var scheduleSummary: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let date = PlannerEntryEditorView.date(from: displayedDate) {
+                Text(date.formatted(.dateTime.weekday(.abbreviated).month(.wide).day().year().locale(.app)))
+            } else {
+                Text(displayedDate)
+            }
+            if let time = target.time {
+                if let start = PlannerScheduledMoment.resolve(day: displayedDate, time: time,
+                                                             zoneIdentifier: target.schedulingTimezone) {
+                    Text(formattedTime(start))
+                } else {
+                    Text(time)
+                }
+                if let minutes = target.durationMinutes { Text(PlannerDuration.label(minutes)) }
+                if let zone = target.schedulingTimezone, !zone.isEmpty { Text(zone) }
+            }
+        }.font(.community(.subheadline)).foregroundStyle(.secondary)
+    }
+
+    private func formattedTime(_ date: Date) -> String {
+        var format: Date.FormatStyle = .dateTime.hour().minute().locale(.app)
+        format.timeZone = target.schedulingTimezone.flatMap { TimeZone(identifier: $0) } ?? .current
+        return date.formatted(format)
     }
 
     private var reviewContents: some View {
@@ -150,15 +238,18 @@ struct CalendarShareSheet: View {
                     Spacer()
                     Button("Stop sharing", role: .destructive) {
                         Task {
+                            guard validAccount, !isSaving else { return }
+                            isSaving = true
+                            defer { isSaving = false }
                             do { try await sharing.revoke(share.id); await loadSent() }
-                            catch { self.error = error.userFacingMessage }
+                            catch { if validAccount { self.error = error.userFacingMessage } }
                         }
                     }.frame(minHeight: 44)
                 }
             }
             Button("Make this occurrence private", role: .destructive) { privacyScope = .occurrence }
                 .frame(minHeight: 44)
-            if entry.isRepeating {
+            if target.isRepeating {
                 Button("Stop sharing this series", role: .destructive) { privacyScope = .series }
                     .frame(minHeight: 44)
             }
@@ -171,13 +262,15 @@ struct CalendarShareSheet: View {
     }
 
     private func loadPeople(page: Int?) async {
+        guard validAccount, !review, !sentSuccessfully else { return }
         let query = search
         isLoading = true
+        error = nil
         if page == nil { people = []; nextPage = nil }
         defer { if query == search { isLoading = false } }
         do {
             let result = try await sharing.followers(search: query, page: page)
-            guard !Task.isCancelled, query == search else { return }
+            guard validAccount, !review, !Task.isCancelled, query == search else { return }
             if page == nil { people = result.people }
             else {
                 let known = Set(people.map(\.id))
@@ -185,38 +278,98 @@ struct CalendarShareSheet: View {
             }
             nextPage = result.nextPage
         } catch {
-            guard !Task.isCancelled, query == search else { return }
+            guard validAccount, !review, !Task.isCancelled, query == search else { return }
             self.error = error.userFacingMessage
         }
     }
 
     private func loadSent() async {
-        guard let id = entry.serverID else { return }
-        do { sent = try await sharing.sent(for: id) }
-        catch { guard !Task.isCancelled else { return }; self.error = error.userFacingMessage }
+        guard validAccount, let id = target.serverID else { return }
+        do {
+            let result = try await sharing.sent(for: id)
+            guard validAccount, !Task.isCancelled else { return }
+            sent = result
+        } catch {
+            guard validAccount, !Task.isCancelled else { return }
+            self.error = error.userFacingMessage
+        }
     }
 
     private func send(reinvite: Bool = false) async {
-        guard let id = entry.serverID, !isSaving, !selected.isEmpty else { return }
-        isSaving = true; error = nil
+        guard validAccount, review, !isSaving, !sentSuccessfully, !missingReceipt,
+              (1...20).contains(selected.count), !Task.isCancelled else { return }
+        isSaving = true
+        error = nil
         defer { isSaving = false }
+
+        if needsSave, let saveBeforeSending {
+            let reviewedDate = displayedDate
+            let result = await saveBeforeSending()
+            guard validAccount, !Task.isCancelled else { return }
+            if let problem = result.error {
+                error = problem
+                return
+            }
+            // Never guess an ID from the visible agenda or rerun a confirmed
+            // create. A custom legacy save closure may supply no receipt.
+            guard let saved = result.entry, let id = saved.serverID, id > 0, saved.kind == .event else {
+                missingReceipt = true
+                error = String(localized: "Event saved. Open it in your calendar to invite people.", bundle: .app, locale: .app)
+                return
+            }
+            created = saved
+            if saved.date != reviewedDate || saved.title != entry.title ||
+                saved.time?.prefix(5) != entry.time?.prefix(5) ||
+                saved.durationMinutes != entry.durationMinutes || (scope == .series && !saved.isRepeating) {
+                if !saved.isRepeating { scope = .occurrence }
+                error = String(localized: "Review the saved details before sending.", bundle: .app, locale: .app)
+                return
+            }
+        }
+
+        guard let id = target.serverID, id > 0, validAccount,
+              scope == .occurrence || target.isRepeating else { return }
         do {
-            try await sharing.invite(entryID: id, recipients: selected.keys.sorted(), scope: scope, reinvite: reinvite)
-            guard !Task.isCancelled else { return }
+            if checkDelivery {
+                // A transport error can hide a successful or partial batch.
+                // Reconcile the full paginated owner list first. Fail closed
+                // if it cannot be loaded, and never retry a confirmed grant.
+                let grants = try await sharing.sent(for: id)
+                guard validAccount, !Task.isCancelled else { return }
+                sent = grants
+                for grant in grants where grant.isActive && grant.appliesToSelectedOccurrence != false {
+                    if scope == .occurrence || grant.scope == CalendarShareScope.series.rawValue {
+                        selected.removeValue(forKey: grant.recipient.id)
+                    }
+                }
+            }
+            if !selected.isEmpty {
+                guard validAccount, !Task.isCancelled else { return }
+                try await sharing.invite(entryID: id, recipients: selected.keys.sorted(),
+                                         scope: scope, reinvite: reinvite)
+            }
+            guard validAccount, !Task.isCancelled else { return }
             sentSuccessfully = true
+            if created != nil { dismiss() }
         } catch CalendarShareRequestFailure.requiresExplicitReinvite {
+            guard validAccount, !Task.isCancelled else { return }
             confirmReinvite = true
         } catch CalendarShareRequestFailure.scopeConflict {
+            guard validAccount, !Task.isCancelled else { return }
             review = false
             self.error = String(localized: "This series is already shared from a later date. Stop sharing the series before choosing an earlier occurrence.", bundle: .app, locale: .app)
-        } catch { self.error = error.userFacingMessage }
+        } catch {
+            guard validAccount, !Task.isCancelled else { return }
+            checkDelivery = true
+            self.error = error.userFacingMessage
+        }
     }
 
     private func makePrivate(_ scope: CalendarShareScope) async {
-        guard let id = entry.serverID, !isSaving else { return }
+        guard validAccount, let id = target.serverID, !isSaving else { return }
         isSaving = true
         defer { isSaving = false; privacyScope = nil }
         do { try await sharing.makePrivate(entryID: id, scope: scope); await loadSent() }
-        catch { self.error = error.userFacingMessage }
+        catch { if validAccount { self.error = error.userFacingMessage } }
     }
 }

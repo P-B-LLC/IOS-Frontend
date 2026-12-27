@@ -1,4 +1,4 @@
-#if DEBUG
+#if DEBUG && RYTIVO_CALENDAR_LAB
 import SwiftUI
 
 struct CalendarSandboxAgenda: View {

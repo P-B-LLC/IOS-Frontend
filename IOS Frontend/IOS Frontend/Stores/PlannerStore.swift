@@ -21,6 +21,19 @@ struct PlannerCompletionEvent: Identifiable, Equatable {
     let clearedDay: Bool
 }
 
+/// Carries the exact response through the legacy error-only onSaved closure.
+/// Task-local binding keeps simultaneous editors independent, with no cached
+/// last-saved entry for another account or editor to consume.
+@MainActor
+final class PlannerEditorReceipt {
+    @TaskLocal static var current: PlannerEditorReceipt?
+    let draftID: UUID
+    fileprivate(set) var entry: PlannerEntry?
+    fileprivate(set) var failedSteps: [String] = []
+
+    init(draftID: UUID) { self.draftID = draftID }
+}
+
 @Observable
 @MainActor
 final class PlannerStore {
@@ -112,6 +125,7 @@ final class PlannerStore {
     /// outstanding.
     static let missedWorkoutGraceDays = 3
 
+    var connectionRevision: UUID { connectionGeneration }
     var isConnected: Bool { repository != nil }
 
     /// Why editing is off, or nil when it is available. Shown rather than
@@ -147,29 +161,26 @@ final class PlannerStore {
     /// calendar by then, so saying nothing would leave somebody believing they
     /// had written down work that is not there.
     func saveReportingFailure(_ draft: PlannerEntry, steps: [String]) async -> String? {
-        if let problem = await saveReportingFailure(draft) { return problem }
+        let generation = connectionGeneration
+        guard let parent = await persist(draft) else { return persistenceError ?? SaveFailure.unexplained }
+        guard generation == connectionGeneration else { return SaveFailure.notConnected }
 
         let wanted = steps
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         guard !wanted.isEmpty else { return nil }
 
-        // The saved row, which is the only copy carrying a server id.
-        guard let parent = entriesByDate[draft.date, default: []]
-            .first(where: { $0.title == draft.title && $0.serverID != nil })
-        else {
-            return String(localized: "The task saved, but its steps could not be added to it.", bundle: .app, locale: .app)
-        }
-
+        // The server may move the first occurrence to a selected weekday.
+        // Identical titles are valid. Only the returned parent identifies it.
         var unsaved: [String] = []
         for title in wanted {
-            // Read the parent back each time: adding a step returns a new copy
-            // of it, and the next add needs the id from the row as it stands.
-            let current = entriesByDate[draft.date, default: []]
-                .first(where: { $0.serverID == parent.serverID }) ?? parent
-            if await addSubtask(to: current, title: title) != nil { unsaved.append(title) }
+            guard generation == connectionGeneration else { return SaveFailure.notConnected }
+            if await addSubtask(to: parent, title: title) != nil { unsaved.append(title) }
         }
-
+        guard generation == connectionGeneration else { return SaveFailure.notConnected }
+        if let receipt = PlannerEditorReceipt.current, receipt.draftID == draft.id {
+            receipt.failedSteps = unsaved
+        }
         guard !unsaved.isEmpty else { return nil }
         return unsaved.count == 1
             ? String(localized: "The task saved, but the step “\(unsaved[0])” did not.", bundle: .app, locale: .app)
@@ -304,22 +315,21 @@ final class PlannerStore {
     // MARK: - Writing
 
     func save(_ draft: PlannerEntry) async -> Bool {
-        // Each of these used to be one arm of a single `guard ... else { return
-        // false }`. A bare false is indistinguishable from a server that said
-        // no, so the editor could only offer "please try again" -- advice that
-        // is wrong for all three of them, and that hid which one had happened
-        // from the person trying and from anyone they reported it to.
+        await persist(draft) != nil
+    }
+
+    private func persist(_ draft: PlannerEntry) async -> PlannerEntry? {
         guard let repository else {
             persistenceError = SaveFailure.notConnected
-            return false
+            return nil
         }
         guard !isSaving else {
             persistenceError = SaveFailure.alreadySaving
-            return false
+            return nil
         }
         guard !isCompletionPending(draft) else {
             persistenceError = String(localized: "This task is still being ticked off. Try again in a moment.", bundle: .app, locale: .app)
-            return false
+            return nil
         }
         let generation = connectionGeneration
         var draft = draft
@@ -333,7 +343,7 @@ final class PlannerStore {
         draft.title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !draft.title.isEmpty else {
             persistenceError = String(localized: "A task needs a title.", bundle: .app, locale: .app)
-            return false
+            return nil
         }
         // An event is not something to finish, so it never carries completion.
         if !draft.isCompletable { draft.isComplete = false }
@@ -354,23 +364,31 @@ final class PlannerStore {
             } else {
                 saved = try await repository.update(draft)
             }
-            guard connectionGeneration == generation else { return false }
+            guard connectionGeneration == generation else { return nil }
+            guard let serverID = saved.serverID, serverID > 0 else {
+                persistenceError = SaveFailure.unexplained
+                return nil
+            }
             for date in Array(entriesByDate.keys) {
                 entriesByDate[date]?.removeAll { $0.serverID == saved.serverID }
             }
             entriesByDate[saved.date, default: []].append(saved.identified(as: draft.id))
             await reloadMonth(generation: generation, showsLoadingState: false)
-            guard connectionGeneration == generation else { return false }
+            guard connectionGeneration == generation else { return nil }
             // Before or after the edit, a workout task is a planned day. An
             // entry not held here could have been one, so it counts too.
             if draft.standsForWorkout || (current?.standsForWorkout ?? (draft.serverID != nil)) {
                 await onWorkoutPlanChanged?()
             }
-            return connectionGeneration == generation
+            guard connectionGeneration == generation else { return nil }
+            if let receipt = PlannerEditorReceipt.current, receipt.draftID == draft.id {
+                receipt.entry = saved
+            }
+            return saved
         } catch {
-            guard connectionGeneration == generation else { return false }
+            guard connectionGeneration == generation else { return nil }
             persistenceError = error.userFacingMessage
-            return false
+            return nil
         }
     }
 

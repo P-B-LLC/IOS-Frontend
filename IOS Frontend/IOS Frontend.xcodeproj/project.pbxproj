@@ -544,6 +544,7 @@
 				DEVELOPMENT_TEAM = UGTPKHHJ5F;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				EXCLUDED_SOURCE_FILE_NAMES = "$(inherited) calendar-day.json calendar-updated.json";
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Rytivo;
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Rytivo uses your location to map your route and measure distance and pace while a run, ride, or swim session is running. Tracking only happens during a session you start, and stops when you end it.";
@@ -582,6 +583,7 @@
 				DEVELOPMENT_TEAM = UGTPKHHJ5F;
 				ENABLE_PREVIEWS = NO;
 				GENERATE_INFOPLIST_FILE = YES;
+				EXCLUDED_SOURCE_FILE_NAMES = "$(inherited) calendar-day.json calendar-updated.json";
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Rytivo;
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Rytivo uses your location to map your route and measure distance and pace while a run, ride, or swim session is running. Tracking only happens during a session you start, and stops when you end it.";

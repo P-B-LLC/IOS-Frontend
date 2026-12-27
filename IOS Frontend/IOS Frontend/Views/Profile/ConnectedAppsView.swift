@@ -5,7 +5,7 @@ struct ConnectedAppsView: View {
     @Environment(ActivityStore.self) private var activity
 
     var body: some View {
-        #if DEBUG
+        #if DEBUG && RYTIVO_CALENDAR_LAB
         if CalendarSandboxLaunch.enabled {
             CalendarSandboxConnectedApps()
         } else {

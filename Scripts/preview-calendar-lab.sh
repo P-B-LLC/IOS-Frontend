@@ -10,6 +10,7 @@ mkdir -p "$out"
 if ! xcodebuild -project 'IOS Frontend/IOS Frontend.xcodeproj' -scheme 'IOS Frontend' \
     -configuration Debug -destination 'generic/platform=iOS Simulator' \
     -derivedDataPath "$out" CODE_SIGNING_ALLOWED=NO REPBASE_API_URL=https://calendar.invalid \
+    'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) RYTIVO_CALENDAR_LAB' EXCLUDED_SOURCE_FILE_NAMES= \
     build 2>&1 | tee "$out/build.log"; then
     grep -m 10 'error:' "$out/build.log" >&2 || true
     echo "See $out/build.log for the build diagnostics." >&2

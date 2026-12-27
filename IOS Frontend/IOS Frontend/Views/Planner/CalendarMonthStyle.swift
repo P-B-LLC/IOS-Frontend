@@ -15,11 +15,14 @@ struct CalendarMonthItem: Identifiable {
     var durationMinutes: Int? = nil
     var schedulingTimezone: String? = nil
     var category: PlannerCategory? = nil
+    var isEvent = false
 
     static func own(_ entry: PlannerEntry) -> CalendarMonthItem {
         CalendarMonthItem(id: "own:" + (entry.serverID.map(String.init) ?? entry.id.uuidString),
                           title: entry.title, date: entry.date, time: entry.time,
-                          isComplete: entry.isComplete, color: entry.displayColor, category: entry.category)
+                          isComplete: entry.isComplete, color: entry.displayColor,
+                          durationMinutes: entry.durationMinutes, schedulingTimezone: entry.schedulingTimezone,
+                          category: entry.category, isEvent: entry.kind == .event)
     }
 
     var compactTitle: String {
@@ -58,11 +61,12 @@ enum CalendarMonthStyle {
 struct CalendarSharedItemRow: View {
     let item: CalendarMonthItem
     var onSelect: ((CalendarMonthItem) -> Void)?
+    var inAgenda = false
 
     var body: some View {
         Button { onSelect?(item) } label: {
             HStack(spacing: 8) {
-                RoundedRectangle(cornerRadius: 2).fill(item.color).frame(width: 4)
+                if !inAgenda { RoundedRectangle(cornerRadius: 2).fill(item.color).frame(width: 4) }
                 Image(systemName: "person.crop.circle")
                     .font(.community(.title3)).foregroundStyle(item.color)
                     .frame(width: 36, height: 44)
@@ -78,10 +82,10 @@ struct CalendarSharedItemRow: View {
                 Image(systemName: "chevron.right").font(.community(.caption))
                     .foregroundStyle(CalendarMonthStyle.secondary).accessibilityHidden(true)
             }
-            .padding(.vertical, 10).padding(.trailing, 12)
-            .frame(minHeight: 74)
-            .background(CalendarMonthStyle.surface, in: RoundedRectangle(cornerRadius: 16))
-            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(CalendarMonthStyle.border, lineWidth: 0.75) }
+            .padding(.vertical, inAgenda ? 4 : 10).padding(.trailing, 12).padding(.leading, inAgenda ? 6 : 0)
+            .frame(minHeight: inAgenda ? 52 : 74)
+            .background(inAgenda ? Color.clear : CalendarMonthStyle.surface, in: RoundedRectangle(cornerRadius: 16))
+            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(inAgenda ? Color.clear : CalendarMonthStyle.border, lineWidth: 0.75) }
             .contentShape(RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(RepbaseTactilePressStyle())
@@ -92,11 +96,45 @@ struct CalendarSharedItemRow: View {
     private var subtitle: String {
         var parts: [String] = []
         if let owner = item.ownerLabel { parts.append(owner) }
-        if let minutes = PlannerDuration.minutesPastMidnight(item.time) {
+        if inAgenda {
+            if let minutes = item.durationMinutes { parts.append(PlannerDuration.label(minutes)) }
+        } else if let minutes = PlannerDuration.minutesPastMidnight(item.time) {
             parts.append(PlannerDuration.clockText(minutesPastMidnight: minutes))
         } else { parts.append(String(localized: "Anytime", bundle: .app, locale: .app)) }
         if let timezone = item.schedulingTimezone, !timezone.isEmpty { parts.append(timezone) }
         parts.append(String(localized: "View only", bundle: .app, locale: .app))
         return parts.joined(separator: " · ")
+    }
+}
+
+enum CalendarAgendaStyle {
+    static let ink = Color.repbaseDynamic(light: 0x292422, dark: 0xFFF4EC)
+    static let subtle = Color.repbaseDynamic(light: 0x704A39, dark: 0xE6BDA7)
+    static let peach = Color.repbaseDynamic(light: 0xF8DFC9, dark: 0x38271F)
+    static let soft = Color.repbaseDynamic(light: 0xFFF2E9, dark: 0x402D23)
+    static let canvas = Color(.systemBackground)
+    static let orange = Color(hex: 0xFF681E)
+    static let violet = Color.repbaseDynamic(light: 0x62488F, dark: 0xDCC7FF)
+    static let lilac = Color.repbaseDynamic(light: 0xF0EAF8, dark: 0x30283F)
+}
+
+struct CalendarAgendaButton: ButtonStyle {
+    var primary = false
+    var soft = false
+    var fill = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.community(.footnote, weight: .medium))
+            .multilineTextAlignment(.center)
+            .foregroundStyle(primary ? CalendarAgendaStyle.canvas : CalendarAgendaStyle.ink)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .frame(maxWidth: fill ? .infinity : nil, minHeight: 44)
+            .background(primary ? CalendarAgendaStyle.ink :
+                        (soft ? CalendarAgendaStyle.soft : CalendarAgendaStyle.canvas),
+                        in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.72 : 1)
     }
 }

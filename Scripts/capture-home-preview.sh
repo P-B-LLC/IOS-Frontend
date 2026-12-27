@@ -130,9 +130,9 @@ for appearance in light dark; do
     preview_quick=''
     preview_tab=planner
     capture "calendar-page-$appearance" "$appearance" populated
-    capture "calendar-month-$appearance" "$appearance" populated
+    SIMCTL_CHILD_REPBASE_PLANNER_MONTH=1 capture "calendar-month-$appearance" "$appearance" populated
     SIMCTL_CHILD_REPBASE_PLANNER_DAY=1 capture "calendar-day-$appearance" "$appearance" populated
-    SIMCTL_CHILD_REPBASE_CALENDAR_SHARING_PREVIEW=shared capture "calendar-shared-month-$appearance" "$appearance" populated
+    SIMCTL_CHILD_REPBASE_CALENDAR_SHARING_PREVIEW=shared SIMCTL_CHILD_REPBASE_PLANNER_MONTH=1 capture "calendar-shared-month-$appearance" "$appearance" populated
     SIMCTL_CHILD_REPBASE_CALENDAR_SHARING_PREVIEW=shared SIMCTL_CHILD_REPBASE_PLANNER_DAY=1 capture "calendar-shared-day-$appearance" "$appearance" populated
     SIMCTL_CHILD_REPBASE_CALENDAR_SHARING_PREVIEW=invitations capture "calendar-invitations-$appearance" "$appearance" populated
     preview_tab=account

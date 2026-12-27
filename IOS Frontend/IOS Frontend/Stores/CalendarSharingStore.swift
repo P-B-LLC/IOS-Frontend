@@ -9,6 +9,24 @@ private enum CalendarSharingFailure: Error {
 /// Display-only sharing state. Never feeds PlannerStore, Home goals or reminders.
 @Observable @MainActor
 final class CalendarSharingStore {
+    // A receipt is never a shared calendar row. Only the filtered read endpoints
+    // can supply titles, dates for the grid, totals and selectable detail plans.
+    struct Destination: Equatable {
+        let ownerID: Int
+        let planID: String
+        let day: String
+    }
+
+    enum ResponseNotice: Equatable {
+        case accepted(Destination)
+        case declined
+        case unavailable
+        case retry(id: Int, accept: Bool)
+    }
+
+    private(set) var notice: ResponseNotice?
+    private(set) var respondingID: Int?
+    private(set) var destination: Destination?
     private var repository: CalendarSharingAPIRepository?
     private var generation = UUID()
     private var readID = UUID()
@@ -26,13 +44,41 @@ final class CalendarSharingStore {
     private(set) var isSaving = false
     private(set) var people: [CalendarSharePerson] = []
     var showsOwn = true
-    var hiddenOwnerIDs: Set<Int> = []
+    private(set) var hiddenOwnerIDs: Set<Int> = []
 
     var pendingInvitations: [CalendarShareInvitation] { invitations.filter(\.isPending) }
     func isVisible(_ ownerID: Int) -> Bool { !hiddenOwnerIDs.contains(ownerID) }
     func toggle(_ ownerID: Int) {
+        guard people.contains(where: { $0.id == ownerID }) else { return }
         if hiddenOwnerIDs.contains(ownerID) { hiddenOwnerIDs.remove(ownerID) }
         else { hiddenOwnerIDs.insert(ownerID) }
+        #if DEBUG
+        // The disconnected preview has no server to reload its sample rows.
+        if repository == nil { return }
+        #endif
+        // A hidden preview can also be in the unreturned overflow. Drop the
+        // whole projection synchronously until the server recounts the range.
+        readID = UUID()
+        isLoading = false
+        monthDays = []
+        dayItems = []
+        lastLoadedDay = nil
+        destination = nil
+    }
+
+    func dismissNotice() { notice = nil }
+
+    func viewAccepted(_ target: Destination) {
+        guard notice == .accepted(target), !isLoading, errorMessage == nil,
+              people.contains(where: { $0.id == target.ownerID }) else { return }
+        if !isVisible(target.ownerID) { toggle(target.ownerID) }
+        notice = nil
+        destination = target
+    }
+
+    func finishNavigation(found: Bool) {
+        destination = nil
+        if !found { notice = .unavailable }
     }
 
     func connect(configuration: APIConfiguration, token: String) {
@@ -48,11 +94,13 @@ final class CalendarSharingStore {
         errorMessage = nil; isLoading = false; isSaving = false; isSupported = false
         hiddenOwnerIDs = []; showsOwn = true
         lastLoadedDay = nil
+        lastMonth = Date(); lastDay = lastMonth
+        notice = nil; respondingID = nil; destination = nil
     }
 
     func refresh(month: Date, day: Date) async {
+        guard !Task.isCancelled, let repository else { return }
         lastMonth = month; lastDay = day
-        guard let repository else { return }
         let account = generation, request = UUID()
         readID = request
         isLoading = true; errorMessage = nil
@@ -63,23 +111,57 @@ final class CalendarSharingStore {
         do {
             let eligibleOwners = try await repository.people()
             guard account == generation, request == readID, !Task.isCancelled else { return }
-            people = eligibleOwners
-            let visible = eligibleOwners.filter { isVisible($0.id) }.map(\.id)
+            var seen = Set<Int>()
+            people = eligibleOwners.filter { seen.insert($0.id).inserted }
+            let visible = people.filter { isVisible($0.id) }.map(\.id)
             async let monthResult = repository.month(start: range.start, end: range.end, ownerIDs: visible)
             async let dayResult = repository.day(date: PlannerStore.dateString(day), ownerIDs: visible)
             async let inviteResult = repository.invitations()
             let values = try await (monthResult, dayResult, inviteResult)
             guard account == generation, request == readID, !Task.isCancelled else { return }
-            monthDays = values.0; dayItems = values.1; invitations = values.2
+            let allowed = Set(visible)
+            let key = PlannerStore.dateString(day)
+            guard Set(values.0.map(\.date)).count == values.0.count,
+                  values.0.allSatisfy({ summary in
+                      summary.date >= range.start && summary.date <= range.end &&
+                      summary.total >= summary.items.count &&
+                      summary.items.allSatisfy { $0.date == summary.date && allowed.contains($0.owner.id) }
+                  }),
+                  values.1.allSatisfy({ $0.date == key && allowed.contains($0.owner.id) })
+            else { throw APIServiceError.malformedResponse }
+            monthDays = values.0
+            var planIDs = Set<String>()
+            dayItems = values.1.filter { planIDs.insert($0.id).inserted }
+            var inviteIDs = Set<Int>()
+            invitations = values.2.filter { $0.isPending && inviteIDs.insert($0.id).inserted }
+            switch notice {
+            case .accepted(let target):
+                if !seen.contains(target.ownerID) ||
+                    (target.day == key && allowed.contains(target.ownerID) &&
+                     !dayItems.contains(where: { $0.id == target.planID && $0.owner.id == target.ownerID })) {
+                    notice = .unavailable
+                }
+            case .retry(let id, _) where !inviteIDs.contains(id):
+                notice = .unavailable
+            default: break
+            }
             lastLoadedDay = PlannerStore.dateString(day)
             isSupported = true
         } catch {
             guard account == generation, request == readID, !Task.isCancelled else { return }
             lastLoadedDay = PlannerStore.dateString(day)
+            people = []
+            if let failure = error as? RepbaseAPIHTTPError, [401, 403].contains(failure.statusCode) {
+                notice = nil
+                destination = nil
+                isSupported = false
+            }
             if let failure = error as? RepbaseAPIHTTPError, failure.statusCode == 404 {
                 isSupported = false
                 errorMessage = String(localized: "Calendar sharing needs the updated backend.", bundle: .app, locale: .app)
-            } else { errorMessage = error.userFacingMessage }
+            } else {
+                errorMessage = error.userFacingMessage ?? String(localized: "Invitations could not be loaded.", bundle: .app, locale: .app)
+            }
         }
     }
 
@@ -109,20 +191,39 @@ final class CalendarSharingStore {
         guard account == generation, !Task.isCancelled else { throw CancellationError() }
     }
 
-    func respond(_ invitation: CalendarShareInvitation, accept: Bool) async {
-        guard let repository, !isSaving else { return }
+    func respond(_ invitation: CalendarShareInvitation, accept: Bool, revision: UUID) async {
+        guard revision == connectionRevision, let repository, !isSaving, !isLoading,
+              invitation.isPending, invitations.contains(invitation),
+              !accept || invitation.canAccept else { return }
         let account = generation
-        isSaving = true; errorMessage = nil
-        defer { if account == generation { isSaving = false } }
+        isSaving = true; respondingID = invitation.id; notice = nil
+        defer {
+            if account == generation { isSaving = false; respondingID = nil }
+        }
         do {
             try await repository.respond(id: invitation.id, accept: accept)
-            guard account == generation, !Task.isCancelled else { return }
-            invitations.removeAll { $0.id == invitation.id }
-            await refresh(month: lastMonth, day: lastDay)
+            guard account == generation else { return }
+            if accept, let plan = invitation.item {
+                notice = .accepted(Destination(ownerID: plan.owner.id, planID: plan.id, day: plan.date))
+            } else {
+                notice = .declined
+            }
         } catch {
-            guard account == generation, !Task.isCancelled else { return }
-            errorMessage = error.userFacingMessage
+            guard account == generation else { return }
+            let status = (error as? RepbaseAPIHTTPError)?.statusCode
+            if error is CalendarShareRequestFailure || [401, 403, 404, 409, 410].contains(status ?? 0) {
+                notice = .unavailable
+            } else {
+                // A transport failure can be retried only from a current card.
+                notice = isLoading || invitations.contains(invitation)
+                    ? .retry(id: invitation.id, accept: accept) : .unavailable
+                return
+            }
         }
+        // Invalidate even a concurrent foreground read begun before the POST.
+        // A failed read after success offers a GET retry, never another POST.
+        invitations.removeAll { $0.id == invitation.id }
+        await refreshCurrent()
     }
 
     func revoke(_ shareID: Int) async throws {

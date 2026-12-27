@@ -13,6 +13,7 @@ struct PlannerDaySchedule: View {
     var additionalItems: [CalendarMonthItem] = []
     var additionalIsLoading = false
     var onSelectShared: ((CalendarMonthItem) -> Void)? = nil
+    var onChooseTime: ((Date) -> Void)? = nil
 
     @State private var positionedDate: String?
 
@@ -78,14 +79,22 @@ struct PlannerDaySchedule: View {
         let items = entries.map { Item(id: "own:" + $0.id.uuidString, time: $0.time, own: $0, shared: nil) }
             + shared.map { Item(id: "shared:" + $0.id, time: $0.time, own: nil, shared: $0) }
         return HStack(alignment: .top, spacing: 8) {
-            Text(Self.label(for: hour))
-                .font(.community(.caption2, weight: .medium))
-                .foregroundStyle(timeOfDay.canvasSecondaryText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .typeSizeCeiling()
-                .frame(width: 38, alignment: .leading)
-                .padding(.top, 6)
+            let slot = CalendarAgendaTiming.slot(hour: hour, day: store.selectedDate)
+            Button {
+                if let slot { onChooseTime?(slot) }
+            } label: {
+                VStack(spacing: 5) {
+                    Text(Self.label(for: hour))
+                        .font(.community(.caption2, weight: .medium))
+                        .lineLimit(1).minimumScaleFactor(0.7).typeSizeCeiling()
+                    if slot != nil && onChooseTime != nil { Image(systemName: "plus.circle") }
+                }
+                .frame(width: 48, height: 56).contentShape(Rectangle())
+            }
+            .disabled(slot == nil || onChooseTime == nil || !store.isEditingEnabled || store.isLoading)
+            .tint(PlannerStyle.accentText)
+            .accessibilityLabel(Text("Add Event") + Text(" ") + Text(Self.label(for: hour)))
+            .accessibilityIdentifier("planner.hour.\(hour)")
 
             VStack(alignment: .leading, spacing: 8) {
                 if items.isEmpty {
