@@ -5,6 +5,18 @@ struct ConnectedAppsView: View {
     @Environment(ActivityStore.self) private var activity
 
     var body: some View {
+        #if DEBUG
+        if CalendarSandboxLaunch.enabled {
+            CalendarSandboxConnectedApps()
+        } else {
+            originalApps
+        }
+        #else
+        originalApps
+        #endif
+    }
+
+    private var originalApps: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 RepbaseScreenHeader(

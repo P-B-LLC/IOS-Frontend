@@ -10,7 +10,9 @@ import RepbaseAPI
 import SwiftUI
 import UIKit
 
+#if !DEBUG
 @main
+#endif
 struct IOS_FrontendApp: App {
     @AppStorage(RepbaseAppearancePreference.storageKey)
     private var appearanceRawValue = RepbaseAppearancePreference.light.rawValue

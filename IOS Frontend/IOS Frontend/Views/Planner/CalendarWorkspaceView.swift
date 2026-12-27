@@ -8,7 +8,23 @@ struct CalendarWorkspaceView: View {
     @State private var showingInvitations = false
     @State private var selectedSharedPlan: SharedCalendarPlan?
 
+    #if DEBUG
+    var originalOnly = false
+    #endif
+
     var body: some View {
+        #if DEBUG
+        if CalendarSandboxLaunch.enabled && !originalOnly {
+            CalendarSandboxView()
+        } else {
+            originalCalendar
+        }
+        #else
+        originalCalendar
+        #endif
+    }
+
+    private var originalCalendar: some View {
         PlannerView(
             showsOwnPlans: sharing.showsOwn,
             sharedMonthItems: sharing.monthDays.flatMap(\.items).map(display),
