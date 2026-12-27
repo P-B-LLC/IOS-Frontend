@@ -93,7 +93,8 @@ struct PlannerDaySchedule: View {
             }
             .disabled(slot == nil || onChooseTime == nil || !store.isEditingEnabled || store.isLoading)
             .tint(PlannerStyle.accentText)
-            .accessibilityLabel(Text("Add Event") + Text(" ") + Text(Self.label(for: hour)))
+            .accessibilityLabel("Add Event")
+            .accessibilityValue(Text(Self.label(for: hour)))
             .accessibilityIdentifier("planner.hour.\(hour)")
 
             VStack(alignment: .leading, spacing: 8) {

@@ -9,7 +9,7 @@ struct PlannerAccountAgenda: View {
     let now: Date
     let entries: [PlannerEntry]
     let shared: [CalendarMonthItem]
-    let next: CalendarMonthItem?
+    let next: () -> CalendarMonthItem?
     let offerEmptyState: Bool
     let invitation: AnyView?
     @Binding var earlierOpen: Bool
@@ -60,7 +60,7 @@ struct PlannerAccountAgenda: View {
             ForEach(timed.prefix(2)) { item in scheduled(item, highlighted: item.id == focus?.id) }
             if offerEmptyState && rows.count == earlier.count {
                 if rows.isEmpty { Text("Your day is open.").font(.community(.title2, weight: .bold)) }
-                if let next, let date = PlannerWorkoutCompletion.day(from: next.date) {
+                if let next = next(), let date = PlannerWorkoutCompletion.day(from: next.date) {
                     nextButton(next, date: date)
                 }
             }

@@ -131,7 +131,7 @@ struct PlannerMonthCalendar: View {
         let key = PlannerStore.dateString(date)
         let own = showsOwn ? store.entries(on: date) : []
         let shared = additionalItems.filter { $0.date == key }
-        let previews = CalendarMonthPresentation.previews(own.map(CalendarMonthItem.own) + shared, time: { $0.time })
+        let previews = CalendarMonthPresentation.previews(own.map { CalendarMonthItem.own($0) } + shared, time: { $0.time })
         let overflow = CalendarMonthPresentation.overflow(ownCount: own.count,
             sharedTotal: additionalCounts[key] ?? shared.count, shown: previews.count)
         let inMonth = PlannerStore.isSameMonth(date, store.visibleMonth)

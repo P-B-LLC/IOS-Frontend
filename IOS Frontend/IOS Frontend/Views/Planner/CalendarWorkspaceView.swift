@@ -35,6 +35,9 @@ struct CalendarWorkspaceView: View {
             sharedMonthCounts: Dictionary(uniqueKeysWithValues: visibleDays.map { ($0.date, $0.total) }),
             sharedDayItems: sharing.dayItems.filter { $0.date == selectedDay && sharing.isVisible($0.owner.id) }.map(display),
             sharedIsLoading: sharing.isConnected && (sharing.isLoading || sharing.lastLoadedDay != selectedDay),
+            sharedReadFailed: sharing.errorMessage != nil,
+            hasHiddenCalendars: !sharing.showsOwn || sharing.people.contains { !sharing.isVisible($0.id) },
+            onOpenCalendars: { showingCalendars = true },
             calendarControls: AnyView(calendarsButton),
             invitationPreview: invitationPreview,
             onSelectShared: { item in

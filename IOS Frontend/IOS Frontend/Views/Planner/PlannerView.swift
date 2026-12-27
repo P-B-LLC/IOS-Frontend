@@ -27,6 +27,9 @@ struct PlannerView: View {
     var sharedMonthCounts: [String: Int] = [:]
     var sharedDayItems: [CalendarMonthItem] = []
     var sharedIsLoading = false
+    var sharedReadFailed = false
+    var hasHiddenCalendars = false
+    var onOpenCalendars: (() -> Void)? = nil
     var calendarControls: AnyView? = nil
     var invitationPreview: AnyView? = nil
     var onSelectShared: ((CalendarMonthItem) -> Void)? = nil
@@ -78,7 +81,10 @@ struct PlannerView: View {
                     monthOpen = false
                     hoursOpen = false
                     store.select(date)
-                    earlierOpen = true
+                    earlierOpen = CalendarAgendaTiming.classify(
+                        time: saved.time, duration: saved.durationMinutes, timezone: saved.schedulingTimezone,
+                        day: date, now: Date()
+                    ) == .earlier
                     savedKey = CalendarMonthItem.own(saved).id
                     revealRevision += 1
                 }
@@ -145,10 +151,10 @@ struct PlannerView: View {
             .onChange(of: store.selectedDate) {
                 if savedKey == nil { reader.scrollTo("planner.month", anchor: .top) }
             }
-            .task(id: revealRevision) {
-                guard let key = savedKey else { return }
+            .task(id: store.isLoading ? nil : revealRevision) {
+                guard !store.isLoading, let key = savedKey else { return }
                 await Task.yield()
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, savedKey == key else { return }
                 reader.scrollTo("planner.day", anchor: .top)
                 reader.scrollTo(key, anchor: .center)
                 savedKey = nil
@@ -263,6 +269,15 @@ struct PlannerView: View {
         let own = dayAgenda
         let others = filteredSharedDayItems.filter { $0.date == PlannerStore.dateString(day) }
         return VStack(alignment: .leading, spacing: 12) {
+            if hasHiddenCalendars, let onOpenCalendars {
+                Button(action: onOpenCalendars) {
+                    Label("Some calendars are hidden", systemImage: "eye.slash")
+                        .font(.community(.footnote, weight: .semibold))
+                        .frame(minHeight: 44)
+                }
+                .tint(CalendarAgendaStyle.subtle)
+                .accessibilityIdentifier("planner.hiddenCalendars")
+            }
             if let reason = store.editingBlockedReason {
                 Text(reason).font(.community(.footnote)).foregroundStyle(CalendarAgendaStyle.subtle)
             }
@@ -272,8 +287,11 @@ struct PlannerView: View {
             if !store.isLoading {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     PlannerAccountAgenda(
-                        day: day, now: context.date, entries: own, shared: others, next: nextPlan,
-                        offerEmptyState: !sharedIsLoading && categoryFilter == nil && store.persistenceError == nil && showsOwnPlans,
+                        day: day, now: context.date, entries: own, shared: others, next: { nextPlan },
+                        offerEmptyState: CalendarMonthPresentation.canShowFreeDay(
+                            hasHiddenCalendars: hasHiddenCalendars || !showsOwnPlans, filtered: categoryFilter != nil,
+                            loading: sharedIsLoading, readFailed: sharedReadFailed || store.persistenceError != nil
+                        ),
                         invitation: invitationPreview, earlierOpen: $earlierOpen,
                         onEdit: { editor = .edit($0) }, onOpenWorkout: { openingDay = $0 },
                         onSelectShared: onSelectShared
@@ -325,11 +343,15 @@ struct PlannerView: View {
     private var nextPlan: CalendarMonthItem? {
         guard showsOwnPlans, categoryFilter == nil else { return nil }
         let key = PlannerStore.dateString(store.selectedDate)
-        let upcoming = store.entriesByDate.filter { $0.key > key }.values.joined()
-        let own = (Array(upcoming) + store.upcomingEvents).filter { !$0.isComplete && $0.date > key && $0.time != nil }
-            .min { ($0.date, $0.time ?? "") < ($1.date, $1.time ?? "") }
+        // Only suggest dates with a loaded snapshot. Home and Upcoming
+        // can contain dates after a gap when browsing a different month.
+        let ownDay = store.entriesByDate.keys.filter { date in
+            date > key && store.entriesByDate[date]?.contains { !$0.isComplete && $0.time != nil } == true
+        }.min()
         var candidates = sharedMonthItems.filter { !$0.isComplete && $0.date > key && $0.time != nil }
-        if let own { candidates.append(.own(own)) }
+        if let ownDay, let plans = store.entriesByDate[ownDay] {
+            for entry in plans where !entry.isComplete && entry.time != nil { candidates.append(.own(entry)) }
+        }
         return candidates.min { ($0.date, $0.time ?? "") < ($1.date, $1.time ?? "") }
     }
 

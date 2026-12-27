@@ -78,7 +78,7 @@ struct PlannerWeekHeader: View {
         let own = showsOwn ? store.entries(on: date) : []
         let others = shared.filter { $0.date == key }
         let count = own.count + (sharedCounts[key] ?? others.count)
-        let previews = CalendarMonthPresentation.previews(own.map(CalendarMonthItem.own) + others, time: { $0.time })
+        let previews = CalendarMonthPresentation.previews(own.map { CalendarMonthItem.own($0) } + others, time: { $0.time })
         let layout = expanded ? AnyLayout(HStackLayout()) : AnyLayout(VStackLayout(spacing: 2))
         return Button { store.select(date) } label: {
             layout {

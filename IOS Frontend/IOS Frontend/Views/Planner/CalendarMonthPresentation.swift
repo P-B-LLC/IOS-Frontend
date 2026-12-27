@@ -4,6 +4,12 @@ import Foundation
 nonisolated enum CalendarMonthPresentation {
     static let previewLimit = 2
 
+    /// An empty filtered or incomplete snapshot is not evidence of a free day.
+    static func canShowFreeDay(hasHiddenCalendars: Bool, filtered: Bool,
+                               loading: Bool, readFailed: Bool) -> Bool {
+        !hasHiddenCalendars && !filtered && !loading && !readFailed
+    }
+
     static func days(in month: Date, calendar: Calendar = .current) -> [Date] {
         guard let interval = calendar.dateInterval(of: .month, for: month),
               let count = calendar.range(of: .day, in: .month, for: month)?.count else { return [] }

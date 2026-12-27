@@ -69,6 +69,16 @@ final class CalendarMonthPresentationTests: XCTestCase {
         XCTAssertEqual(CalendarMonthPresentation.overflow(ownCount: -1, sharedTotal: -1, shown: 2), 0)
     }
 
+    func testHiddenPlansAndIncompleteReadsNeverClaimTheDayIsOpen() {
+        for mask in 0..<16 {
+            let show = CalendarMonthPresentation.canShowFreeDay(
+                hasHiddenCalendars: mask & 1 != 0, filtered: mask & 2 != 0,
+                loading: mask & 4 != 0, readFailed: mask & 8 != 0
+            )
+            XCTAssertEqual(show, mask == 0)
+        }
+    }
+
     func testAccountAgendaFollowsTheActualClockAndKeepsUntimedAndForeignPlans() throws {
         let cal = calendar()
         let now = try XCTUnwrap(cal.date(from: DateComponents(year: 2026, month: 12, day: 30, hour: 11, minute: 25)))
