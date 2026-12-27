@@ -4,7 +4,7 @@ Based on `work/calendar-rcal-01` at `45904654d822f0f05cd91103e97dd3fd10eb8624`. 
 
 ## Signed-in Calendar
 
-For your actual account, use the usual simulator with the normal testing build via bash Scripts/run-account-calendar.sh. The normal app opens your account’s planner. The offline lab is a separate opt-in build. Its launch argument has no effect in normal Debug or Release builds. Only the lab simulates Google Calendar.
+For your actual account, use the usual simulator with the normal testing build via `bash Scripts/run-account-calendar.sh`. See the [Google Calendar simulator guide](GoogleCalendarSimulator.md) for the optional read-only Google connection. The offline lab is a separate opt-in build. Its launch argument has no effect in normal Debug or Release builds. The lab continues to simulate Google Calendar.
 
 ## Run the isolated lab locally on a Mac
 
